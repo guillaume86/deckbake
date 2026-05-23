@@ -9,6 +9,8 @@ grows past ~2 weeks of work, suspect over-scope and split.
 
 ## Phase 0 — Toolchain bootstrap
 
+**Status**: shipped (`cdee61f`).
+
 **Goal**: every quality gate from `.claude/rules.md` runs green on an
 empty repo.
 
@@ -26,29 +28,45 @@ empty repo.
   it as the canary for the contract until real code arrives.
 - Skip Changesets config until phase 1; nothing publishable yet.
 
+**Decisions that bind forward**:
+- TS project references with `tsc -b`: `--noEmit` cascades to referenced
+  composite projects (TS6310), which is incompatible. Emit goes to
+  gitignored `dist/`. The `typecheck` script is `tsc -b` (not
+  `tsc -b --noEmit`).
+- pnpm 11 moved settings out of `package.json` into `pnpm-workspace.yaml`
+  (`allowBuilds:`, etc.). Don't add a `"pnpm": { ... }` block to
+  `package.json` — it's silently ignored.
+
 ## Phase 1 — Walking skeleton (core + driver-local + recipe-asciinema)
+
+**Status**: shipped (`1f04592`..`4bc51d4`).
 
 **Goal**: a one-slide deck with
 `recipe: { asciinema: { tape: hello.sh } }` records a `.cast` and embeds
 it via `<AsciinemaCast>`.
 
 **Done when**:
-- `@deckbake/core` implements: deck parser (slides.md → `Deck`),
-  plugin runtime + lifecycle dispatcher, `ServiceRegistry`,
-  `PipelineContext`, `resolveArtifact`, dry-run validator
-- `@deckbake/driver-local` registers a `local:shell` service whose `exec`
-  spawns on the host
-- `@deckbake/recipe-asciinema`: backend shells out to `asciinema rec`;
-  ships `AsciinemaCast.vue` (ported from the existing component in the
-  reference consumer)
-- `deckbake` CLI: `deckbake build` and `deckbake build --dry-run` work,
-  with the dry-run path printing kind / scenario / artifact for every
-  recipe
-- `examples/walking-skeleton/` deck exists with one slide + one tape +
-  one config; `pnpm deckbake build` produces the cast and
-  `pnpm slidev build` embeds it
-- Unit tests for the parser + dispatcher; one integration test that
-  builds the walking-skeleton deck end-to-end
+- `@deckbake/core` implements: deck parser via `@slidev/parser`
+  (slides.md → `Deck`), plugin runtime + lifecycle dispatcher,
+  `ServiceRegistry`, `PipelineContext`, `resolveArtifact`, dry-run
+  validator, `ExecError` for non-zero-exit propagation
+- `@deckbake/driver-local` registers a `local:host` service whose `exec`
+  spawns on the host via `child_process.spawn` (no shell), throwing
+  `ExecError` on non-zero unless `allowNonZero: true`
+- `@deckbake/recipe-asciinema`: backend shells out to
+  `asciinema-automation` (Phase 5 will replace this); ships
+  `AsciinemaCast.vue` ported from the reference consumer
+- `deckbake` CLI: `deckbake build` (dry-run by default) and
+  `deckbake build --execute`; loads `deckbake.config.ts` via `jiti`
+- `examples/walking-skeleton/` deck exists; `verify.sh` builds a Linux
+  container, records `hello.cast`, and `slidev build` embeds it
+- Unit tests for parser + dispatcher + driver-local + plugin validate
+  (~30 cases via `pnpm test`)
+- CLI integration tests spawning the built CLI against the
+  walking-skeleton (parseArgs → jiti → parseDeck → runBuild)
+- Docker e2e test (`pnpm test:e2e`) gated by `DECKBAKE_E2E=1` that
+  drives `verify.sh` and asserts a valid asciicast + Slidev dist
+- GitHub Actions CI workflow runs gates + e2e on ubuntu-latest
 
 **Notes**:
 - This is the contract-validation phase. If the worked example in
@@ -56,6 +74,37 @@ it via `<AsciinemaCast>`.
   example before moving on.
 - The `via:` resolution gets exercised here for the first time — watch
   for awkward seams (e.g. who owns the service-name string).
+
+**Decisions that bind forward**:
+- **Service naming**: drivers expose handles as `<driver>:<name>` (e.g.
+  `local:host`, future `compose:<service>`). The driver name comes from
+  the package's role, not the underlying transport — `local:host` is
+  NOT `local:shell` because `child_process.spawn` doesn't need a shell.
+- **`ExecError` contract**: every driver's `exec` throws `ExecError`
+  on non-zero exit by default. Callers opt out with `allowNonZero: true`
+  (rare — probing for tool availability). Phase 2's `driver-compose`
+  must do the same so the runtime's catch-and-fail-recipe pattern works
+  uniformly.
+- **Tapes live under `<deck.dir>/<tapesDir>`**: `recipe-asciinema`'s
+  `tapesDir` resolves relative to the slides.md location. Phase 4
+  mpleo-demos can keep its `tapes/` at the project root by setting
+  `tapesDir: '../tapes'`.
+- **Recipe YAML shape**: `artifact:` lives **inside** the kind block;
+  the parser lifts it onto `Recipe.artifact`. Other unknown keys stay
+  in `Recipe.options`. New recipes in Phase 3 follow this shape.
+- **asciinema on Windows is impossible** (USECASES.md was optimistic):
+  asciinema 3.x (Rust) explicitly doesn't support Windows, and
+  asciinema-automation depends on pexpect (Unix-only). The realistic
+  story is Docker or WSL; rules.md documents this. The Phase 1
+  `verify.sh` builds a Debian container with apt asciinema v2 +
+  pinned `asciinema-automation==0.2.2`, mirroring the mpleo recorder.
+- **Two-tier test pattern**: unit + CLI-integration tests in
+  `pnpm test` (always run, pre-commit-enforced); Docker e2e in
+  `pnpm test:e2e` (gated by `DECKBAKE_E2E=1`, CI-only-by-default).
+  Phase 2's compose driver e2e should follow the same gate.
+- **The Slidev addon CSS-import-from-`<script>` concern from
+  USECASES.md didn't materialize**: Vite's bundler picks it up and
+  produces working output. Don't move it preemptively.
 
 ## Phase 2 — Compose driver
 
@@ -65,18 +114,29 @@ against a stay-alive container, end-to-end.
 **Done when**:
 - `@deckbake/driver-compose`: implements `buildStart` (compose up +
   healthcheck wait), service registration with `docker compose exec`
-  handlers, `buildEnd` (compose down -v)
+  handlers (each throwing `ExecError` on non-zero), `buildEnd`
+  (compose down -v)
+- Service handles are registered as `compose:<service-name>` per the
+  Phase 1 naming convention
 - A `--keep-up` CLI flag skips teardown for debugging
 - The walking-skeleton's `deckbake.config.ts` swaps `local()` for
-  `compose()` and still produces a cast
-- Integration test spins up a minimal compose stack (just the recorder
-  image) and tears it down
+  `compose()` and still produces a cast; the existing
+  `examples/walking-skeleton/Dockerfile` becomes the recorder service
+  in the compose file
+- A new e2e test under `packages/deckbake/test/integration/` exercises
+  the compose driver, gated by the same `DECKBAKE_E2E=1` flag as
+  Phase 1's e2e
 
 **Notes**:
 - Project naming convention (`deckbake-<deckname>`) lives in this
   package, not core.
 - Test on Windows + Docker Desktop early — bind-mount semantics differ
-  from Linux (see USECASES.md "Pitfalls noted during research").
+  from Linux (see USECASES.md "Pitfalls noted during research"). Phase
+  1's `verify.sh` already proved cygpath translation is needed for
+  Git Bash on Windows.
+- The `--keep-up` flag is a deckbake-CLI concern, not a driver-compose
+  concern. Plumb it via config/env so other drivers can use the same
+  flag (Phase 3+).
 
 ## Phase 3 — Browser + SQL recipes
 
@@ -99,6 +159,10 @@ three artifact types in one build.
   now; otherwise defer it until a real consumer needs it.
 - The BDD step library is just a `steps:` path — the playwright-bdd
   plugin imports it. Don't bake a generic step library into the plugin.
+- Extend `DEFAULT_KIND_DEFAULTS` in `@deckbake/core` with
+  `playwright-bdd: { subdir: 'videos', ext: 'webm' }` and
+  `sqlcmd: { subdir: 'sql', ext: 'json' }` — matches USECASES.md's
+  default artefact-placement convention.
 
 ## Phase 4 — Mpleo-demos migration
 

@@ -5,6 +5,8 @@
 // driver state). Plugins must not call `ctx.services.require()` inside
 // `validate`.
 
+import { mkdir } from 'node:fs/promises';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { createPipelineContext, withSlide } from './context.js';
 import { createLogger } from './logger.js';
 import { parseDeck } from './parser.js';
@@ -29,6 +31,7 @@ export interface Timing {
 
 export interface RunBuildOptions {
   readonly execute: boolean;
+  readonly keepUp?: boolean;
   readonly logger?: Logger;
   readonly kindDefaults?: Readonly<Record<string, KindDefault>>;
 }
@@ -57,7 +60,13 @@ export async function runBuild(
 
   const deck = await parseDeck(deckPath);
   const services = createServiceRegistry();
-  const ctx = createPipelineContext({ deck, services, logger, kindDefaults });
+  const ctx = createPipelineContext({
+    deck,
+    services,
+    logger,
+    kindDefaults,
+    runOptions: { execute: opts.execute, keepUp: opts.keepUp ?? false },
+  });
   const plugins = [...config.plugins];
   const kindMap = buildKindMap(plugins);
 
@@ -103,6 +112,12 @@ export async function runBuild(
         skipped += 1;
       } else if (plugin.record) {
         try {
+          // Ensure the artifact's parent dir exists on the host before
+          // record() runs. Some recorders (e.g. asciinema-automation)
+          // silently exit 0 without writing if the dir is missing — and
+          // for the compose driver, "on the host" matters because bind
+          // mounts propagate the dir into the container.
+          await ensureArtifactDir(slideCtx.resolveArtifact(recipe));
           result = await plugin.record(slideCtx, recipe);
           recorded += 1;
         } catch (err) {
@@ -181,6 +196,13 @@ async function runHook(
     const fn = plugin[name];
     if (fn) await fn.call(plugin, ctx);
   }
+}
+
+async function ensureArtifactDir(artifact: string): Promise<void> {
+  const absolute = isAbsolute(artifact)
+    ? artifact
+    : resolve(process.cwd(), artifact);
+  await mkdir(dirname(absolute), { recursive: true });
 }
 
 async function runRecipeHook(

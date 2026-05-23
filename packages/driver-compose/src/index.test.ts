@@ -1,0 +1,340 @@
+import { resolve } from 'node:path';
+import {
+  createLogger,
+  createPipelineContext,
+  createServiceRegistry,
+  DEFAULT_KIND_DEFAULTS,
+  type Deck,
+  type ExecResult,
+  type RunOptions,
+} from '@deckbake/core';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { runSpawnMock } = vi.hoisted(() => ({
+  runSpawnMock:
+    vi.fn<(cmd: readonly string[], opts?: unknown) => Promise<ExecResult>>(),
+}));
+
+vi.mock('./spawn.js', () => ({ runSpawn: runSpawnMock }));
+
+const { compose, defaultProjectName } = await import('./index.js');
+
+function emptyDeck(dir = '/tmp/walking-skeleton'): Deck {
+  return {
+    name: 'test',
+    path: `${dir}/slides.md`,
+    dir,
+    publicDir: 'slides/public',
+    outDir: 'out',
+    slides: [],
+    headmatter: {},
+  };
+}
+
+function ok(stdout = ''): ExecResult {
+  return { stdout, stderr: '', exitCode: 0 };
+}
+function fail(exitCode: number, stderr = 'boom'): ExecResult {
+  return { stdout: '', stderr, exitCode };
+}
+
+function makeCtx(
+  runOptions: RunOptions,
+  deck = emptyDeck(),
+): ReturnType<typeof createPipelineContext> {
+  return createPipelineContext({
+    deck,
+    services: createServiceRegistry(),
+    logger: createLogger(),
+    kindDefaults: DEFAULT_KIND_DEFAULTS,
+    runOptions,
+  });
+}
+
+beforeEach(() => {
+  runSpawnMock.mockReset();
+});
+
+function callArgv(i: number): readonly string[] {
+  const call = runSpawnMock.mock.calls[i];
+  if (!call) {
+    throw new Error(`expected runSpawnMock.mock.calls[${i}] to exist`);
+  }
+  return call[0];
+}
+
+describe('defaultProjectName', () => {
+  it('lowercases and sanitises the deck-dir basename', () => {
+    expect(defaultProjectName('/foo/bar/My Deck')).toBe('deckbake-my-deck');
+    expect(defaultProjectName('/abs/walking-skeleton')).toBe(
+      'deckbake-walking-skeleton',
+    );
+    expect(defaultProjectName('/abs/UPPER_CASE!')).toBe('deckbake-upper-case');
+    // Pure-symbol basename collapses to nothing → fallback slug.
+    expect(defaultProjectName('/!!!')).toBe('deckbake-deck');
+  });
+});
+
+describe('compose() — dry-run short-circuit', () => {
+  it('buildStart does not spawn docker or register services in dry-run', async () => {
+    const ctx = makeCtx({ execute: false, keepUp: false });
+    const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
+
+    await driver.buildStart?.(ctx);
+
+    expect(runSpawnMock).not.toHaveBeenCalled();
+    expect(ctx.services.list()).toEqual([]);
+  });
+
+  it('buildEnd is a no-op in dry-run', async () => {
+    const ctx = makeCtx({ execute: false, keepUp: false });
+    const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
+
+    await driver.buildEnd?.(ctx, {
+      recorded: 0,
+      skipped: 0,
+      failed: 0,
+      totalMs: 0,
+      perKind: {},
+    });
+
+    expect(runSpawnMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('compose() — buildStart', () => {
+  it('runs `up -d --wait`, registers compose:<svc>, defaults project name', async () => {
+    runSpawnMock.mockResolvedValueOnce(ok());
+    const ctx = makeCtx({ execute: true, keepUp: false });
+    const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
+
+    await driver.buildStart?.(ctx);
+
+    expect(runSpawnMock).toHaveBeenCalledTimes(1);
+    const argv = callArgv(0);
+    expect(argv).toEqual([
+      'docker',
+      'compose',
+      '-p',
+      'deckbake-walking-skeleton',
+      '-f',
+      expect.stringMatching(/walking-skeleton[\\/]compose\.yaml$/),
+      'up',
+      '-d',
+      '--wait',
+      'recorder',
+    ]);
+
+    expect(ctx.services.list()).toContain('compose:recorder');
+    const handle = ctx.services.require('compose:recorder');
+    expect(handle.driver).toBe('compose');
+    expect(handle.name).toBe('recorder');
+    expect(handle.exec).toBeTypeOf('function');
+  });
+
+  it('appends --build when opts.build is true', async () => {
+    runSpawnMock.mockResolvedValueOnce(ok());
+    const ctx = makeCtx({ execute: true, keepUp: false });
+    const driver = compose({
+      file: 'compose.yaml',
+      services: ['recorder'],
+      build: true,
+    });
+
+    await driver.buildStart?.(ctx);
+
+    const argv = callArgv(0);
+    expect(argv).toContain('--build');
+  });
+
+  it('uses an explicit project when provided', async () => {
+    runSpawnMock.mockResolvedValueOnce(ok());
+    const ctx = makeCtx({ execute: true, keepUp: false });
+    const driver = compose({
+      file: 'compose.yaml',
+      services: ['recorder'],
+      project: 'custom-name',
+    });
+
+    await driver.buildStart?.(ctx);
+
+    const argv = callArgv(0);
+    expect(argv).toContain('custom-name');
+    expect(argv).not.toContain('deckbake-walking-skeleton');
+  });
+
+  it('throws ExecError when `up` fails', async () => {
+    runSpawnMock.mockResolvedValueOnce(fail(1, 'no such image'));
+    const ctx = makeCtx({ execute: true, keepUp: false });
+    const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
+
+    await expect(driver.buildStart?.(ctx)).rejects.toMatchObject({
+      name: 'ExecError',
+      exitCode: 1,
+    });
+    expect(ctx.services.list()).toEqual([]);
+  });
+});
+
+describe('compose() — buildEnd', () => {
+  const summary = {
+    recorded: 0,
+    skipped: 0,
+    failed: 0,
+    totalMs: 0,
+    perKind: {},
+  };
+
+  it('skips down when --keep-up is set', async () => {
+    runSpawnMock.mockResolvedValueOnce(ok()); // for buildStart's up
+    const ctx = makeCtx({ execute: true, keepUp: true });
+    const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
+
+    await driver.buildStart?.(ctx);
+    runSpawnMock.mockClear();
+
+    await driver.buildEnd?.(ctx, summary);
+
+    expect(runSpawnMock).not.toHaveBeenCalled();
+  });
+
+  it('runs `down -v` by default', async () => {
+    runSpawnMock.mockResolvedValueOnce(ok()); // up
+    runSpawnMock.mockResolvedValueOnce(ok()); // down
+    const ctx = makeCtx({ execute: true, keepUp: false });
+    const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
+
+    await driver.buildStart?.(ctx);
+    await driver.buildEnd?.(ctx, summary);
+
+    expect(runSpawnMock).toHaveBeenCalledTimes(2);
+    const downArgv = callArgv(1);
+    expect(downArgv).toEqual([
+      'docker',
+      'compose',
+      '-p',
+      'deckbake-walking-skeleton',
+      '-f',
+      expect.stringMatching(/walking-skeleton[\\/]compose\.yaml$/),
+      'down',
+      '-v',
+    ]);
+  });
+
+  it('logs (does not throw) when down exits non-zero', async () => {
+    runSpawnMock.mockResolvedValueOnce(ok()); // up
+    runSpawnMock.mockResolvedValueOnce(fail(1, 'network in use'));
+    const ctx = makeCtx({ execute: true, keepUp: false });
+    const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
+
+    await driver.buildStart?.(ctx);
+    await expect(driver.buildEnd?.(ctx, summary)).resolves.toBeUndefined();
+  });
+});
+
+describe('compose() — composeExec', () => {
+  async function setupHandle(): Promise<
+    ReturnType<typeof createPipelineContext>
+  > {
+    runSpawnMock.mockResolvedValueOnce(ok()); // for up
+    const ctx = makeCtx({ execute: true, keepUp: false });
+    const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
+    await driver.buildStart?.(ctx);
+    runSpawnMock.mockClear();
+    return ctx;
+  }
+
+  it('builds the docker compose exec argv with -T + service + cmd', async () => {
+    const ctx = await setupHandle();
+    runSpawnMock.mockResolvedValueOnce(ok('hi'));
+
+    await ctx.exec(['echo', 'hi'], { via: 'compose:recorder' });
+
+    const argv = callArgv(0);
+    expect(argv).toEqual([
+      'docker',
+      'compose',
+      '-p',
+      'deckbake-walking-skeleton',
+      '-f',
+      expect.stringMatching(/walking-skeleton[\\/]compose\.yaml$/),
+      'exec',
+      '-T',
+      'recorder',
+      'echo',
+      'hi',
+    ]);
+  });
+
+  it('threads cwd through as --workdir and env as -e K=V', async () => {
+    const ctx = await setupHandle();
+    runSpawnMock.mockResolvedValueOnce(ok());
+
+    await ctx.exec(['ls'], {
+      via: 'compose:recorder',
+      cwd: '/work',
+      env: { FOO: 'bar' },
+    });
+
+    const argv = callArgv(0);
+    expect(argv).toContain('--workdir');
+    expect(argv).toContain('/work');
+    expect(argv).toContain('-e');
+    expect(argv).toContain('FOO=bar');
+    // service + cmd come after the flags
+    const serviceIdx = argv.indexOf('recorder');
+    expect(serviceIdx).toBeGreaterThan(argv.indexOf('--workdir'));
+    expect(serviceIdx).toBeGreaterThan(argv.indexOf('FOO=bar'));
+  });
+
+  it('throws ExecError on non-zero exit', async () => {
+    const ctx = await setupHandle();
+    runSpawnMock.mockResolvedValueOnce(fail(2, 'nope'));
+
+    await expect(
+      ctx.exec(['false'], { via: 'compose:recorder' }),
+    ).rejects.toMatchObject({
+      name: 'ExecError',
+      exitCode: 2,
+      cmd: ['false'],
+    });
+  });
+
+  it('returns the result when allowNonZero is set', async () => {
+    const ctx = await setupHandle();
+    runSpawnMock.mockResolvedValueOnce(fail(2, 'nope'));
+
+    const result = await ctx.exec(['false'], {
+      via: 'compose:recorder',
+      allowNonZero: true,
+    });
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toBe('nope');
+  });
+
+  it('rewrites absolute host paths under a declared mount to container paths', async () => {
+    runSpawnMock.mockResolvedValueOnce(ok()); // up
+    const ctx = makeCtx({ execute: true, keepUp: false });
+    const driver = compose({
+      file: 'compose.yaml',
+      services: ['recorder'],
+      mounts: [{ host: 'tapes', container: '/work/tapes' }],
+    });
+    await driver.buildStart?.(ctx);
+    runSpawnMock.mockClear();
+    runSpawnMock.mockResolvedValueOnce(ok());
+
+    // The recipe emits an absolute host path. Build it the same way the
+    // driver builds the mount prefix so the test is portable across
+    // POSIX/Windows (path.resolve disagrees on /tmp).
+    const hostTape = resolve('/tmp/walking-skeleton', 'tapes', 'hello.sh');
+    await ctx.exec(['asciinema-automation', hostTape, 'out.cast'], {
+      via: 'compose:recorder',
+    });
+
+    const argv = callArgv(0);
+    expect(argv).toContain('out.cast');
+    expect(argv).toContain('/work/tapes/hello.sh');
+    expect(argv).not.toContain(hostTape);
+  });
+});

@@ -9,6 +9,7 @@
     "dry": "deckbake build"
   },
   "dependencies": {
+    "@deckbake/driver-compose": "workspace:*",
     "@deckbake/driver-local": "workspace:*",
     "@deckbake/recipe-asciinema": "workspace:*",
     "@slidev/cli": "^52.0.0",

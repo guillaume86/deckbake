@@ -112,12 +112,21 @@ export interface Logger {
   error(msg: string): void;
 }
 
+// Cross-cutting CLI flags that need to flow into plugin hooks. Keep this
+// surface minimal — driver-specific knobs belong in factory options, and
+// plugin-to-plugin state still flows through `ctx.state`.
+export interface RunOptions {
+  readonly execute: boolean;
+  readonly keepUp: boolean;
+}
+
 export interface PipelineContext {
   readonly deck: Deck;
   readonly state: Map<string, unknown>;
   readonly services: ServiceRegistry;
   readonly logger: Logger;
   readonly exec: ExecFn;
+  readonly runOptions: RunOptions;
   resolveArtifact(recipe: Recipe, suggested?: string): string;
 }
 

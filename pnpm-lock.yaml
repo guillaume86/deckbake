@@ -29,6 +29,9 @@ importers:
 
   examples/walking-skeleton:
     dependencies:
+      '@deckbake/driver-compose':
+        specifier: workspace:*
+        version: link:../../packages/driver-compose
       '@deckbake/driver-local':
         specifier: workspace:*
         version: link:../../packages/driver-local

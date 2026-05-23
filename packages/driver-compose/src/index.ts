@@ -1,1 +1,157 @@
-export {};
+import { resolve } from 'node:path';
+import { type DeckbakePlugin, ExecError, type ExecFn } from '@deckbake/core';
+import { defaultProjectName } from './project.js';
+import { runSpawn } from './spawn.js';
+
+// A bind-mount translation entry. The driver does NOT add or read the
+// mount in compose.yaml — it only uses this table to rewrite absolute
+// host paths in exec args to their container equivalent. Keep this in
+// sync with the compose.yaml `volumes:` declarations.
+export interface ComposeMount {
+  readonly host: string;
+  readonly container: string;
+}
+
+export interface ComposeOptions {
+  readonly file: string;
+  readonly services: readonly string[];
+  readonly project?: string;
+  readonly build?: boolean;
+  readonly mounts?: readonly ComposeMount[];
+}
+
+interface ResolvedMount {
+  readonly hostNormalized: string;
+  readonly container: string;
+}
+
+interface ComposeRuntimeState {
+  readonly project: string;
+  readonly composeFile: string;
+  readonly baseArgs: readonly string[];
+  readonly mounts: readonly ResolvedMount[];
+}
+
+const STATE_KEY = 'driver-compose:state';
+
+export function compose(opts: ComposeOptions): DeckbakePlugin {
+  return {
+    name: 'driver-compose',
+    async buildStart(ctx) {
+      // Dry-run short-circuit: nothing to spin up if record() won't run.
+      // Keeps `deckbake build` (no --execute) Docker-free for fast author
+      // iteration.
+      if (!ctx.runOptions.execute) {
+        ctx.logger.step("compose: dry-run, skipping 'up'");
+        return;
+      }
+      const project = opts.project ?? defaultProjectName(ctx.deck.dir);
+      const composeFile = resolve(ctx.deck.dir, opts.file);
+      const baseArgs = ['compose', '-p', project, '-f', composeFile];
+
+      const upArgs = [...baseArgs, 'up', '-d', '--wait'];
+      if (opts.build) upArgs.push('--build');
+      upArgs.push(...opts.services);
+      ctx.logger.step(`compose: up ${project}`);
+      const upResult = await runSpawn(['docker', ...upArgs]);
+      if (upResult.exitCode !== 0) {
+        throw new ExecError(['docker', ...upArgs], upResult);
+      }
+
+      const mounts = resolveMounts(ctx.deck.dir, opts.mounts);
+      const state: ComposeRuntimeState = {
+        project,
+        composeFile,
+        baseArgs,
+        mounts,
+      };
+      ctx.state.set(STATE_KEY, state);
+
+      for (const svc of opts.services) {
+        ctx.services.set(`compose:${svc}`, {
+          driver: 'compose',
+          name: svc,
+          exec: composeExec({ service: svc, baseArgs, mounts }),
+        });
+      }
+    },
+    async buildEnd(ctx) {
+      if (!ctx.runOptions.execute) return;
+      const state = ctx.state.get(STATE_KEY) as ComposeRuntimeState | undefined;
+      if (!state) return;
+      if (ctx.runOptions.keepUp) {
+        ctx.logger.step(`compose: keeping '${state.project}' up (--keep-up)`);
+        return;
+      }
+      const downArgs = [...state.baseArgs, 'down', '-v'];
+      ctx.logger.step(`compose: down ${state.project}`);
+      const r = await runSpawn(['docker', ...downArgs]);
+      if (r.exitCode !== 0) {
+        ctx.logger.warn(
+          `compose down exit ${r.exitCode}: ${r.stderr.trim().slice(0, 500)}`,
+        );
+      }
+    },
+  };
+}
+
+export default compose;
+
+export { defaultProjectName } from './project.js';
+
+function composeExec(args: {
+  service: string;
+  baseArgs: readonly string[];
+  mounts: readonly ResolvedMount[];
+}): ExecFn {
+  return async (cmd, opts) => {
+    const translatedCmd = cmd.map((a) => rewriteArg(a, args.mounts));
+    const execArgs: string[] = [...args.baseArgs, 'exec', '-T'];
+    if (opts?.cwd) execArgs.push('--workdir', opts.cwd);
+    if (opts?.env) {
+      for (const [k, v] of Object.entries(opts.env)) {
+        execArgs.push('-e', `${k}=${v}`);
+      }
+    }
+    execArgs.push(args.service, ...translatedCmd);
+    const result = await runSpawn(
+      ['docker', ...execArgs],
+      opts?.stdin !== undefined ? { stdin: opts.stdin } : undefined,
+    );
+    if (result.exitCode !== 0 && !opts?.allowNonZero) {
+      // Surface the user's original cmd in the error, not the docker exec
+      // wrapping — the wrapping is a driver-internal detail.
+      throw new ExecError(cmd, result);
+    }
+    return result;
+  };
+}
+
+function resolveMounts(
+  deckDir: string,
+  mounts: readonly ComposeMount[] | undefined,
+): readonly ResolvedMount[] {
+  if (!mounts) return [];
+  return mounts.map((m) => ({
+    hostNormalized: normalizePath(resolve(deckDir, m.host)),
+    container: m.container.replace(/\/+$/, ''),
+  }));
+}
+
+function normalizePath(p: string): string {
+  const forward = p.replaceAll('\\', '/').replace(/\/+$/, '');
+  return process.platform === 'win32' ? forward.toLowerCase() : forward;
+}
+
+function rewriteArg(arg: string, mounts: readonly ResolvedMount[]): string {
+  if (mounts.length === 0) return arg;
+  const norm = normalizePath(arg);
+  for (const m of mounts) {
+    if (norm === m.hostNormalized) return m.container;
+    const prefix = `${m.hostNormalized}/`;
+    if (norm.startsWith(prefix)) {
+      return `${m.container}/${norm.slice(prefix.length)}`;
+    }
+  }
+  return arg;
+}

@@ -54,6 +54,7 @@ describe('deckbake CLI', () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toMatch(/deckbake <command>/);
     expect(result.stdout).toMatch(/--execute/);
+    expect(result.stdout).toMatch(/--keep-up/);
   });
 
   it('build (dry-run) resolves the artifact and exits 0', () => {

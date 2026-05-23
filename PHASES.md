@@ -108,35 +108,86 @@ it via `<AsciinemaCast>`.
 
 ## Phase 2 — Compose driver
 
+**Status**: shipped.
+
 **Goal**: the walking-skeleton deck builds under `driver-compose`
 against a stay-alive container, end-to-end.
 
 **Done when**:
 - `@deckbake/driver-compose`: implements `buildStart` (compose up +
-  healthcheck wait), service registration with `docker compose exec`
-  handlers (each throwing `ExecError` on non-zero), `buildEnd`
-  (compose down -v)
+  healthcheck wait via `up -d --wait`), service registration with
+  `docker compose exec` handlers (each throwing `ExecError` on
+  non-zero), `buildEnd` (compose down -v)
 - Service handles are registered as `compose:<service-name>` per the
   Phase 1 naming convention
 - A `--keep-up` CLI flag skips teardown for debugging
-- The walking-skeleton's `deckbake.config.ts` swaps `local()` for
-  `compose()` and still produces a cast; the existing
-  `examples/walking-skeleton/Dockerfile` becomes the recorder service
-  in the compose file
-- A new e2e test under `packages/deckbake/test/integration/` exercises
-  the compose driver, gated by the same `DECKBAKE_E2E=1` flag as
-  Phase 1's e2e
+- The walking-skeleton ships a second config
+  (`deckbake.compose.config.ts`) alongside the existing local-driver
+  one; both produce the same cast. Compose file builds on top of the
+  Phase 1 Dockerfile, overriding its one-shot `CMD` with
+  `command: ["sleep", "infinity"]` so `docker compose exec` can
+  dispatch each recipe.
+- A new e2e test (`compose-e2e.test.ts`) exercises the compose driver,
+  gated by the same `DECKBAKE_E2E=1` flag as Phase 1's e2e; runs Node
+  on the host (no bash wrapper, no cygpath) and containerises only the
+  recorder service.
 
 **Notes**:
 - Project naming convention (`deckbake-<deckname>`) lives in this
   package, not core.
-- Test on Windows + Docker Desktop early — bind-mount semantics differ
-  from Linux (see USECASES.md "Pitfalls noted during research"). Phase
-  1's `verify.sh` already proved cygpath translation is needed for
-  Git Bash on Windows.
-- The `--keep-up` flag is a deckbake-CLI concern, not a driver-compose
-  concern. Plumb it via config/env so other drivers can use the same
-  flag (Phase 3+).
+- Bind-mount semantics differ Windows vs Linux (USECASES.md "Pitfalls
+  noted during research"). The compose-driver path sidesteps the cygpath
+  dance entirely because Node spawns `docker.exe` directly.
+
+**Decisions that bind forward**:
+- **Host Node + container service** is the preferred driver shape.
+  Phase 1's verify.sh path (whole Node process inside Docker) was a
+  workaround for asciinema-on-Windows; Phase 2 eliminates the bash
+  wrapper. Future drivers (Phase 3 playwright, Phase 4 mssql) should
+  follow the same shape unless they fundamentally can't run from Node.
+- **`PipelineContext.runOptions`** is part of the contract for
+  cross-cutting CLI flags (`execute`, `keepUp`). Phase 3+ plugins can
+  read it; do not abuse it for plugin-to-plugin state (still
+  `ctx.state` for that).
+- **Compose factory takes an explicit `services` list**.
+  Auto-discovery via `docker compose config --services` was rejected —
+  explicit beats implicit and matches the `via:` contract.
+- **Dry-run is Docker-free**: `compose()`'s `buildStart`/`buildEnd`
+  short-circuit when `ctx.runOptions.execute === false`. Authors can
+  iterate on a deck's `validate()` path without Docker Desktop
+  running. Phase 3 drivers should mirror this if their `buildStart` is
+  expensive.
+- **`docker compose up -d --wait`** is sufficient for services with
+  healthchecks. The marker-file polling from mpleo-demos
+  (`waitForRecorderReady`) is consumer-specific; deferred until
+  Phase 4 actually needs it.
+- **`--keep-up`** is a context-level flag (`runOptions.keepUp`), not
+  driver-compose-specific. Other Phase 3+ drivers can honour the same
+  flag by reading it from ctx.
+- **`services.ts:set()` silently overwrites duplicates** — verified
+  footgun but not addressed in Phase 2 (no second driver of the same
+  kind exists yet). If Phase 3+ needs duplicate-key protection, add a
+  one-line throw in `services.ts`.
+- **Host↔container path translation lives in the driver, not in
+  recipes.** `compose()` accepts a `mounts: [{ host, container }]`
+  table; the driver rewrites any absolute host path under a declared
+  mount to its container equivalent before each `docker compose exec`.
+  Recipes stay driver-agnostic — they keep emitting host-side absolute
+  paths (e.g. recipe-asciinema's tape path) and don't need to know
+  the container layout. Cast/output paths are emitted relative and
+  resolve via the container's `working_dir`.
+- **The runtime guarantees the artifact's parent dir exists** before
+  calling `plugin.record()`. `runtime.ts` mkdir-p's
+  `dirname(resolveArtifact(recipe))` on the host. Surfaced because
+  asciinema-automation silently exits 0 (writes nothing) if the
+  target dir is missing — Phase 3 recorders likely have the same
+  footgun, so the guarantee belongs in core, not each recipe.
+- **Pin compose project name in the example** instead of relying on
+  `defaultProjectName(deck.dir)`. The default uses `basename(deck.dir)`
+  which is `slides` for any Slidev deck — collisions are guaranteed
+  the moment a workspace has two decks. Real consumers should always
+  set `project:` explicitly; the default is a convenience for one-off
+  cases.
 
 ## Phase 3 — Browser + SQL recipes
 

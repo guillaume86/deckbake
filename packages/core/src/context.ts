@@ -5,9 +5,12 @@ import type {
   Logger,
   PipelineContext,
   Recipe,
+  RunOptions,
   ServiceRegistry,
   Slide,
 } from './types.js';
+
+const DEFAULT_RUN_OPTIONS: RunOptions = { execute: false, keepUp: false };
 
 export interface CreateContextOptions {
   readonly deck: Deck;
@@ -15,6 +18,7 @@ export interface CreateContextOptions {
   readonly logger: Logger;
   readonly kindDefaults: Readonly<Record<string, KindDefault>>;
   readonly state?: Map<string, unknown>;
+  readonly runOptions?: RunOptions;
 }
 
 export function createPipelineContext(
@@ -35,6 +39,7 @@ export function withSlide(
       logger: ctx.logger,
       kindDefaults,
       state: ctx.state,
+      runOptions: ctx.runOptions,
     },
     slide,
   );
@@ -45,6 +50,7 @@ function buildContext(
   slide: Slide | null,
 ): PipelineContext {
   const state = opts.state ?? new Map<string, unknown>();
+  const runOptions = opts.runOptions ?? DEFAULT_RUN_OPTIONS;
 
   const exec: ExecFn = async (cmd, execOpts) => {
     if (!execOpts?.via) {
@@ -67,6 +73,7 @@ function buildContext(
     services: opts.services,
     logger: opts.logger,
     exec,
+    runOptions,
     resolveArtifact(recipe: Recipe, suggested?: string) {
       const title = suggested ?? slide?.title;
       if (!title) {

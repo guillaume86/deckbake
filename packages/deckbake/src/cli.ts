@@ -17,6 +17,7 @@ commands:
 
 build options:
   --execute       actually record artefacts (default: dry-run)
+  --keep-up, -k   skip teardown (e.g. 'docker compose down') for debugging
   --deck <path>   path to slides.md (default: slides/slides.md)
   --config <path> path to deckbake.config.ts (default: deckbake.config.ts)
   -h, --help      show this help
@@ -28,6 +29,7 @@ async function main(): Promise<number> {
     allowPositionals: true,
     options: {
       execute: { type: 'boolean', default: false },
+      'keep-up': { type: 'boolean', short: 'k', default: false },
       deck: { type: 'string' },
       config: { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
@@ -64,6 +66,7 @@ async function main(): Promise<number> {
   const logger = createLogger();
   const result = await runBuild(config, deckPath, {
     execute: Boolean(values.execute),
+    keepUp: Boolean(values['keep-up']),
     logger,
   });
 

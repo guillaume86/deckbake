@@ -56,12 +56,37 @@ export interface ExecOptions {
   readonly stdin?: string | Uint8Array;
   readonly via?: string;
   readonly tee?: string;
+  readonly allowNonZero?: boolean;
 }
 
+// Non-zero exit codes throw (ExecError, with stdout/stderr/exitCode/cmd).
+// Drivers must enforce this; recipe plugins can let the throw bubble up to
+// the runtime, which marks the recipe failed. Pass `allowNonZero: true` if
+// you need to inspect a non-zero result (e.g. probing for tool availability).
 export type ExecFn = (
   cmd: readonly string[],
   opts?: ExecOptions,
 ) => Promise<ExecResult>;
+
+export class ExecError extends Error {
+  override readonly name = 'ExecError';
+  readonly cmd: readonly string[];
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly exitCode: number;
+
+  constructor(cmd: readonly string[], result: ExecResult) {
+    super(
+      `command failed with exit ${result.exitCode}: ${cmd.join(' ')}${
+        result.stderr ? `\n  stderr: ${result.stderr.trim().slice(0, 500)}` : ''
+      }`,
+    );
+    this.cmd = cmd;
+    this.stdout = result.stdout;
+    this.stderr = result.stderr;
+    this.exitCode = result.exitCode;
+  }
+}
 
 export interface ServiceHandle {
   readonly driver: string;

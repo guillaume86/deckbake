@@ -4,6 +4,7 @@ import {
   createServiceRegistry,
   DEFAULT_KIND_DEFAULTS,
   type Deck,
+  ExecError,
 } from '@deckbake/core';
 import { describe, expect, it } from 'vitest';
 import { local } from './index.js';
@@ -55,7 +56,29 @@ describe('driver-local', () => {
     expect(result.stdout).toBe('hello');
   });
 
-  it('captures stderr and non-zero exit', async () => {
+  it('throws ExecError on non-zero exit by default', async () => {
+    const services = createServiceRegistry();
+    const ctx = createPipelineContext({
+      deck: emptyDeck(),
+      services,
+      logger: createLogger(),
+      kindDefaults: DEFAULT_KIND_DEFAULTS,
+    });
+    await local().buildStart?.(ctx);
+
+    await expect(
+      ctx.exec(
+        ['node', '-e', 'process.stderr.write("oops"); process.exit(3)'],
+        { via: 'local:host' },
+      ),
+    ).rejects.toMatchObject({
+      name: 'ExecError',
+      exitCode: 3,
+      stderr: 'oops',
+    });
+  });
+
+  it('returns the result on non-zero exit when allowNonZero is set', async () => {
     const services = createServiceRegistry();
     const ctx = createPipelineContext({
       deck: emptyDeck(),
@@ -67,9 +90,30 @@ describe('driver-local', () => {
 
     const result = await ctx.exec(
       ['node', '-e', 'process.stderr.write("oops"); process.exit(3)'],
-      { via: 'local:host' },
+      { via: 'local:host', allowNonZero: true },
     );
     expect(result.exitCode).toBe(3);
     expect(result.stderr).toBe('oops');
+  });
+
+  it('ExecError carries the cmd that failed', async () => {
+    const services = createServiceRegistry();
+    const ctx = createPipelineContext({
+      deck: emptyDeck(),
+      services,
+      logger: createLogger(),
+      kindDefaults: DEFAULT_KIND_DEFAULTS,
+    });
+    await local().buildStart?.(ctx);
+
+    try {
+      await ctx.exec(['node', '-e', 'process.exit(7)'], { via: 'local:host' });
+      throw new Error('expected throw');
+    } catch (err) {
+      expect(err).toBeInstanceOf(ExecError);
+      const e = err as ExecError;
+      expect(e.cmd).toEqual(['node', '-e', 'process.exit(7)']);
+      expect(e.exitCode).toBe(7);
+    }
   });
 });

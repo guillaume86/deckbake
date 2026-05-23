@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
-import type {
-  DeckbakePlugin,
-  ExecFn,
-  ExecOptions,
-  ExecResult,
+import {
+  type DeckbakePlugin,
+  ExecError,
+  type ExecFn,
+  type ExecOptions,
+  type ExecResult,
 } from '@deckbake/core';
 
 export function local(): DeckbakePlugin {
@@ -21,8 +22,19 @@ export function local(): DeckbakePlugin {
 
 export default local;
 
-const spawnHost: ExecFn = (cmd, opts) =>
-  new Promise<ExecResult>((resolvePromise, reject) => {
+const spawnHost: ExecFn = async (cmd, opts) => {
+  const result = await runSpawn(cmd, opts);
+  if (result.exitCode !== 0 && !opts?.allowNonZero) {
+    throw new ExecError(cmd, result);
+  }
+  return result;
+};
+
+function runSpawn(
+  cmd: readonly string[],
+  opts: ExecOptions | undefined,
+): Promise<ExecResult> {
+  return new Promise<ExecResult>((resolvePromise, reject) => {
     if (cmd.length === 0) {
       reject(new Error('local:host exec: cmd array is empty'));
       return;
@@ -64,6 +76,7 @@ const spawnHost: ExecFn = (cmd, opts) =>
       child.stdin.end();
     }
   });
+}
 
 function buildEnv(opts?: ExecOptions): NodeJS.ProcessEnv | undefined {
   if (!opts?.env) return undefined;

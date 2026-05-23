@@ -1,0 +1,88 @@
+// End-to-end CLI tests driving the built deckbake binary against the
+// walking-skeleton example deck. Catches regressions across the full chain:
+// parseArgs → jiti config load → parseDeck → runBuild → resolveArtifact.
+//
+// These tests require:
+//   1. packages/deckbake/dist/cli.js to exist (the workspace's `pnpm typecheck`
+//      gate runs `tsc -b` which produces it).
+//   2. The walking-skeleton example to be installed (covered by the workspace
+//      `pnpm install`).
+//
+// They do NOT require asciinema or Docker — they only exercise the dry-run
+// path (the --execute path lives in e2e.test.ts).
+
+import { type SpawnSyncReturns, spawnSync } from 'node:child_process';
+import { existsSync, renameSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(__dirname, '..', '..', '..', '..');
+const EXAMPLE_DIR = join(REPO_ROOT, 'examples', 'walking-skeleton');
+const CLI_PATH = join(REPO_ROOT, 'packages', 'deckbake', 'dist', 'cli.js');
+const TAPE_PATH = join(EXAMPLE_DIR, 'slides', 'tapes', 'hello.sh');
+
+beforeAll(() => {
+  if (!existsSync(CLI_PATH)) {
+    throw new Error(
+      `CLI not built at ${CLI_PATH}. Run 'pnpm -r build' before this test.`,
+    );
+  }
+});
+
+function runCli(args: string[]): SpawnSyncReturns<string> {
+  return spawnSync(process.execPath, [CLI_PATH, ...args], {
+    cwd: EXAMPLE_DIR,
+    encoding: 'utf8',
+    timeout: 20_000,
+  });
+}
+
+describe('deckbake CLI', () => {
+  let renamed: string | null = null;
+
+  afterEach(() => {
+    if (renamed) {
+      renameSync(renamed, TAPE_PATH);
+      renamed = null;
+    }
+  });
+
+  it('--help prints usage and exits 0', () => {
+    const result = runCli(['--help']);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/deckbake <command>/);
+    expect(result.stdout).toMatch(/--execute/);
+  });
+
+  it('build (dry-run) resolves the artifact and exits 0', () => {
+    const result = runCli(['build']);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(
+      /slide 2 "hello" \[asciinema\] → slides[/\\]public[/\\]casts[/\\]hello\.cast/,
+    );
+    expect(result.stdout).toMatch(/timing summary/);
+  });
+
+  it('build (dry-run) surfaces a missing tape as a non-zero exit', () => {
+    renamed = `${TAPE_PATH}.bak`;
+    renameSync(TAPE_PATH, renamed);
+
+    const result = runCli(['build']);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/tape: file not found/);
+  });
+
+  it('exits non-zero when the deck is missing', () => {
+    const result = runCli(['build', '--deck', 'does-not-exist.md']);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/deck not found/);
+  });
+
+  it('exits non-zero when the config is missing', () => {
+    const result = runCli(['build', '--config', 'does-not-exist.ts']);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/config not found/);
+  });
+});

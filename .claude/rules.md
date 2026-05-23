@@ -91,7 +91,7 @@ Squash-merging is canonical; the squash subject is the conventional commit.
 
 Before commit (enforced by pre-commit hook):
 
-1. `pnpm typecheck` — `tsc --noEmit` across all packages
+1. `pnpm typecheck` — `tsc -b` across all packages via project refs
 2. `pnpm lint` — `biome check .`
 3. `pnpm test` — `vitest run`
 
@@ -103,6 +103,27 @@ Before merge (CI):
 
 Never `--no-verify`. If a hook is wrong, fix the hook or the underlying
 issue.
+
+## CI parity
+
+Public GitHub Actions workflows run on every PR — but every gate must be
+runnable end-to-end **locally**. `pnpm typecheck && pnpm lint && pnpm test`
+is the minimum; phase-specific E2E (e.g. building an example deck) is
+additive but must also work locally.
+
+When a CI job needs Linux (Phase 2+ for `driver-compose`; anything that
+shells out to `asciinema-automation` or other unixy tools), use Docker
+locally to reproduce — don't add a "CI-only" code path. If a check can't
+run locally, it doesn't go in the gate.
+
+## Bash on Windows
+
+`@deckbake/recipe-asciinema` shells out to `asciinema-automation`, which
+internally uses pexpect to drive a bash subprocess against the tape file.
+Contributors on Windows must have **Git Bash** installed (the bundled
+`bash.exe` from Git for Windows is sufficient) or WSL. This is a recipe
+runtime requirement — `@deckbake/driver-local` itself spawns binaries
+via `child_process.spawn` with `shell: false` and doesn't touch bash.
 
 ## pnpm conventions
 

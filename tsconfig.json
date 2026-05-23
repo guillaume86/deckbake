@@ -1,0 +1,12 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/core" },
+    { "path": "./packages/deckbake" },
+    { "path": "./packages/driver-compose" },
+    { "path": "./packages/driver-local" },
+    { "path": "./packages/recipe-asciinema" },
+    { "path": "./packages/recipe-playwright-bdd" },
+    { "path": "./packages/recipe-sqlcmd" }
+  ]
+}

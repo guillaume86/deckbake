@@ -13,8 +13,8 @@
 // contract is probably wrong — fix the contract, not the example.
 
 import {
-  defineConfig,
   type DeckbakePlugin,
+  defineConfig,
   type ExecFn,
   type PipelineContext,
   type Recipe,
@@ -27,10 +27,15 @@ import {
 interface ComposeOptions {
   readonly file: string;
   readonly project?: string | ((ctx: { deckName: string }) => string);
-  readonly services: Readonly<Record<string, {
-    readonly healthcheck?: string;
-    readonly profile?: string;
-  }>>;
+  readonly services: Readonly<
+    Record<
+      string,
+      {
+        readonly healthcheck?: string;
+        readonly profile?: string;
+      }
+    >
+  >;
 }
 
 export function compose(options: ComposeOptions): DeckbakePlugin {
@@ -38,9 +43,10 @@ export function compose(options: ComposeOptions): DeckbakePlugin {
   return {
     name: 'driver-compose',
     async buildStart(ctx) {
-      project = typeof options.project === 'function'
-        ? options.project({ deckName: ctx.deck.name })
-        : (options.project ?? `deckbake-${ctx.deck.name}`);
+      project =
+        typeof options.project === 'function'
+          ? options.project({ deckName: ctx.deck.name })
+          : (options.project ?? `deckbake-${ctx.deck.name}`);
 
       ctx.logger.step(`compose up [${project}]`);
       // real impl: docker compose -p $project -f $file up -d --wait
@@ -93,13 +99,7 @@ export function asciinema(options: AsciinemaOptions): DeckbakePlugin {
       const artifact = ctx.resolveArtifact(recipe);
       const tape = recipe.options['tape'] as string;
       await ctx.exec(
-        [
-          'asciinema',
-          'rec',
-          '--command',
-          `bash ${tapesDir}/${tape}`,
-          artifact,
-        ],
+        ['asciinema', 'rec', '--command', `bash ${tapesDir}/${tape}`, artifact],
         { via: options.via },
       );
       return {
@@ -121,9 +121,7 @@ interface PlaywrightBddOptions {
   readonly steps: string;
 }
 
-export function playwrightBdd(
-  options: PlaywrightBddOptions,
-): DeckbakePlugin {
+export function playwrightBdd(options: PlaywrightBddOptions): DeckbakePlugin {
   return {
     name: 'recipe-playwright-bdd',
     kind: 'playwright-bdd',
@@ -144,9 +142,8 @@ export function playwrightBdd(
       const start = Date.now();
       const artifact = ctx.resolveArtifact(recipe);
       const tenant = recipe.options['tenant'];
-      const env = typeof tenant === 'string'
-        ? { DECKBAKE_TENANT: tenant }
-        : undefined;
+      const env =
+        typeof tenant === 'string' ? { DECKBAKE_TENANT: tenant } : undefined;
       await ctx.exec(
         ['node', 'playwright-runner.js'],
         env ? { via: options.via, env } : { via: options.via },

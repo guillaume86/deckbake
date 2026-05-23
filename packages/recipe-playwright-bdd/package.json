@@ -4,7 +4,11 @@
   "description": "deckbake recipe: browser recording via Playwright + BDD scenarios, with the <BrowserCast> Slidev component.",
   "license": "MIT",
   "type": "module",
-  "keywords": ["slidev", "slidev-addon", "deckbake-plugin"],
+  "keywords": [
+    "slidev",
+    "slidev-addon",
+    "deckbake-plugin"
+  ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -21,9 +25,9 @@
     "slidevVersion": "^52.0.0"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "build": "tsc -b",
+    "typecheck": "tsc -b",
+    "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
     "@deckbake/core": "workspace:*"

@@ -1,2 +1,5 @@
 packages:
   - 'packages/*'
+
+allowBuilds:
+  simple-git-hooks: true

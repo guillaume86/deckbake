@@ -133,10 +133,7 @@ export interface DeckbakePlugin {
     recipe: Recipe,
     result: RecipeResult | Error,
   ): void | Promise<void>;
-  buildEnd?(
-    ctx: PipelineContext,
-    summary: BuildSummary,
-  ): void | Promise<void>;
+  buildEnd?(ctx: PipelineContext, summary: BuildSummary): void | Promise<void>;
 }
 
 // ---------------------------------------------------------------------------

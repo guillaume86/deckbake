@@ -5,12 +5,9 @@
 // driver state). Plugins must not call `ctx.services.require()` inside
 // `validate`.
 
-import { mkdir } from 'node:fs/promises';
-import { dirname, isAbsolute, resolve } from 'node:path';
 import { createPipelineContext, withSlide } from './context.js';
 import { createLogger } from './logger.js';
 import { parseDeck } from './parser.js';
-import { DEFAULT_KIND_DEFAULTS, type KindDefault } from './resolve-artifact.js';
 import { createServiceRegistry } from './services.js';
 import type {
   BuildSummary,
@@ -33,7 +30,6 @@ export interface RunBuildOptions {
   readonly execute: boolean;
   readonly keepUp?: boolean;
   readonly logger?: Logger;
-  readonly kindDefaults?: Readonly<Record<string, KindDefault>>;
 }
 
 export interface RunBuildResult {
@@ -48,7 +44,6 @@ export async function runBuild(
   opts: RunBuildOptions,
 ): Promise<RunBuildResult> {
   const logger = opts.logger ?? createLogger();
-  const kindDefaults = opts.kindDefaults ?? DEFAULT_KIND_DEFAULTS;
   const timings: Timing[] = [];
   const issues: string[] = [];
   const start = Date.now();
@@ -64,7 +59,6 @@ export async function runBuild(
     deck,
     services,
     logger,
-    kindDefaults,
     runOptions: { execute: opts.execute, keepUp: opts.keepUp ?? false },
   });
   const plugins = [...config.plugins];
@@ -89,7 +83,7 @@ export async function runBuild(
         continue;
       }
 
-      const slideCtx = withSlide(ctx, slide, kindDefaults);
+      const slideCtx = withSlide(ctx, slide);
       await runRecipeHook(plugins, 'recipeStart', slideCtx, recipe);
 
       const slideIssues = plugin.validate?.(recipe, slideCtx) ?? [];
@@ -107,17 +101,14 @@ export async function runBuild(
         result = new Error(`validation failed: ${slideIssues.join('; ')}`);
         ok = false;
       } else if (!opts.execute) {
-        const artifact = slideCtx.resolveArtifact(recipe);
-        logger.step(`${label} [${recipe.kind}] → ${artifact}`);
+        // Dry-run log no longer includes the artifact path: each plugin
+        // owns its {subdir, ext}, so core can't resolve a path without
+        // calling into the plugin. The kind is enough for the iteration
+        // loop; --execute shows the full path via the plugin's logging.
+        logger.step(`${label} [${recipe.kind}] (dry-run)`);
         skipped += 1;
       } else if (plugin.record) {
         try {
-          // Ensure the artifact's parent dir exists on the host before
-          // record() runs. Some recorders (e.g. asciinema-automation)
-          // silently exit 0 without writing if the dir is missing — and
-          // for the compose driver, "on the host" matters because bind
-          // mounts propagate the dir into the container.
-          await ensureArtifactDir(slideCtx.resolveArtifact(recipe));
           result = await plugin.record(slideCtx, recipe);
           recorded += 1;
         } catch (err) {
@@ -196,13 +187,6 @@ async function runHook(
     const fn = plugin[name];
     if (fn) await fn.call(plugin, ctx);
   }
-}
-
-async function ensureArtifactDir(artifact: string): Promise<void> {
-  const absolute = isAbsolute(artifact)
-    ? artifact
-    : resolve(process.cwd(), artifact);
-  await mkdir(dirname(absolute), { recursive: true });
 }
 
 async function runRecipeHook(

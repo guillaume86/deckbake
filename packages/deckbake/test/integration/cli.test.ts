@@ -57,12 +57,12 @@ describe('deckbake CLI', () => {
     expect(result.stdout).toMatch(/--keep-up/);
   });
 
-  it('build (dry-run) resolves the artifact and exits 0', () => {
+  it('build (dry-run) lists each recipe by kind and exits 0', () => {
     const result = runCli(['build']);
     expect(result.status).toBe(0);
-    expect(result.stdout).toMatch(
-      /slide 2 "hello" \[asciinema\] → slides[/\\]public[/\\]casts[/\\]hello\.cast/,
-    );
+    // Dry-run shows kind only; the artifact path is plugin-owned now and
+    // surfaces in --execute output (via the plugin's own logging).
+    expect(result.stdout).toMatch(/slide 2 "hello" \[asciinema\] \(dry-run\)/);
     expect(result.stdout).toMatch(/timing summary/);
   });
 

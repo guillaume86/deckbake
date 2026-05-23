@@ -5,7 +5,6 @@ import {
   createLogger,
   createPipelineContext,
   createServiceRegistry,
-  DEFAULT_KIND_DEFAULTS,
   type Deck,
   type Recipe,
 } from '@deckbake/core';
@@ -39,7 +38,6 @@ function makeCtx(deck: Deck) {
     deck,
     services: createServiceRegistry(),
     logger: createLogger(),
-    kindDefaults: DEFAULT_KIND_DEFAULTS,
   });
 }
 

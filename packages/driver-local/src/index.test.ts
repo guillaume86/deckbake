@@ -2,7 +2,6 @@ import {
   createLogger,
   createPipelineContext,
   createServiceRegistry,
-  DEFAULT_KIND_DEFAULTS,
   type Deck,
   ExecError,
 } from '@deckbake/core';
@@ -28,7 +27,6 @@ describe('driver-local', () => {
       deck: emptyDeck(),
       services,
       logger: createLogger(),
-      kindDefaults: DEFAULT_KIND_DEFAULTS,
     });
     const driver = local();
     await driver.buildStart?.(ctx);
@@ -44,7 +42,6 @@ describe('driver-local', () => {
       deck: emptyDeck(),
       services,
       logger: createLogger(),
-      kindDefaults: DEFAULT_KIND_DEFAULTS,
     });
     await local().buildStart?.(ctx);
 
@@ -62,7 +59,6 @@ describe('driver-local', () => {
       deck: emptyDeck(),
       services,
       logger: createLogger(),
-      kindDefaults: DEFAULT_KIND_DEFAULTS,
     });
     await local().buildStart?.(ctx);
 
@@ -84,7 +80,6 @@ describe('driver-local', () => {
       deck: emptyDeck(),
       services,
       logger: createLogger(),
-      kindDefaults: DEFAULT_KIND_DEFAULTS,
     });
     await local().buildStart?.(ctx);
 
@@ -102,7 +97,6 @@ describe('driver-local', () => {
       deck: emptyDeck(),
       services,
       logger: createLogger(),
-      kindDefaults: DEFAULT_KIND_DEFAULTS,
     });
     await local().buildStart?.(ctx);
 

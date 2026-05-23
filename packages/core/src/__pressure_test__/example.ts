@@ -6,13 +6,15 @@
 //   - a driver plugin (compose) registering services with exec handlers
 //   - a recipe plugin (asciinema) consuming services via `via:`
 //   - a recipe plugin (playwright-bdd) with mutually-exclusive options
-//     and a cross-cutting `tenant` field
+//     and a generic `env:` block for consumer-specific frontmatter
+//   - a recipe plugin (sqlcmd) writing JSON via the same exec seam
 //   - a consumer's deckbake.config.ts using defineConfig
 //
 // If a change to ../types.ts forces this file to bend awkwardly, the
 // contract is probably wrong — fix the contract, not the example.
 
 import {
+  type ArtifactDefaults,
   type DeckbakePlugin,
   defineConfig,
   type ExecFn,
@@ -81,6 +83,8 @@ interface AsciinemaOptions {
   readonly tapesDir?: string;
 }
 
+const ASCIINEMA_DEFAULTS: ArtifactDefaults = { subdir: 'casts', ext: 'cast' };
+
 export function asciinema(options: AsciinemaOptions): DeckbakePlugin {
   const tapesDir = options.tapesDir ?? 'tapes';
   return {
@@ -96,7 +100,8 @@ export function asciinema(options: AsciinemaOptions): DeckbakePlugin {
     },
     async record(ctx: PipelineContext, recipe: Recipe) {
       const start = Date.now();
-      const artifact = ctx.resolveArtifact(recipe);
+      const artifact = ctx.resolveArtifact(recipe, ASCIINEMA_DEFAULTS);
+      await ctx.mkdirArtifactParent(artifact);
       const tape = recipe.options['tape'] as string;
       await ctx.exec(
         ['asciinema', 'rec', '--command', `bash ${tapesDir}/${tape}`, artifact],
@@ -112,7 +117,10 @@ export function asciinema(options: AsciinemaOptions): DeckbakePlugin {
 }
 
 // ---------------------------------------------------------------------------
-// Recipe plugin: playwright-bdd — exercises tenant + inline/file options
+// Recipe plugin: playwright-bdd — exercises inline/file options + the
+// generic `env:` block for consumer-specific frontmatter (tenant, auth,
+// etc.). The plugin owns the `DECKBAKE_*` prefix and merges it with the
+// recipe's `env:`.
 // ---------------------------------------------------------------------------
 
 interface PlaywrightBddOptions {
@@ -121,6 +129,11 @@ interface PlaywrightBddOptions {
   readonly steps: string;
 }
 
+const PLAYWRIGHT_DEFAULTS: ArtifactDefaults = {
+  subdir: 'videos',
+  ext: 'webm',
+};
+
 export function playwrightBdd(options: PlaywrightBddOptions): DeckbakePlugin {
   return {
     name: 'recipe-playwright-bdd',
@@ -128,27 +141,89 @@ export function playwrightBdd(options: PlaywrightBddOptions): DeckbakePlugin {
     validate(recipe) {
       const issues: string[] = [];
       const feature = recipe.options['feature'];
-      const inline = recipe.options['inline'];
+      const gherkin = recipe.options['gherkin'];
       const hasFeature = typeof feature === 'string';
-      const hasInline = typeof inline === 'string';
-      if (hasFeature === hasInline) {
+      const hasGherkin = typeof gherkin === 'string';
+      if (hasFeature === hasGherkin) {
         issues.push(
-          'recipe.playwright-bdd: exactly one of {feature, inline} required',
+          'recipe.playwright-bdd: exactly one of {feature, gherkin} required',
         );
+      }
+      const recipeEnv = recipe.options['env'];
+      if (recipeEnv !== undefined) {
+        if (
+          typeof recipeEnv !== 'object' ||
+          recipeEnv === null ||
+          Array.isArray(recipeEnv)
+        ) {
+          issues.push('recipe.playwright-bdd.env: expected a string map');
+        } else {
+          for (const [k, v] of Object.entries(recipeEnv)) {
+            if (typeof v !== 'string') {
+              issues.push(`recipe.playwright-bdd.env.${k}: expected string`);
+            }
+            if (k.startsWith('DECKBAKE_')) {
+              issues.push(
+                `recipe.playwright-bdd.env.${k}: reserved prefix DECKBAKE_*`,
+              );
+            }
+          }
+        }
       }
       return issues;
     },
     async record(ctx, recipe) {
       const start = Date.now();
-      const artifact = ctx.resolveArtifact(recipe);
-      const tenant = recipe.options['tenant'];
-      const env =
-        typeof tenant === 'string' ? { DECKBAKE_TENANT: tenant } : undefined;
-      await ctx.exec(
-        ['node', 'playwright-runner.js'],
-        env ? { via: options.via, env } : { via: options.via },
-      );
+      const artifact = ctx.resolveArtifact(recipe, PLAYWRIGHT_DEFAULTS);
+      await ctx.mkdirArtifactParent(artifact);
+      const env: Record<string, string> = {
+        DECKBAKE_TAG: (recipe.options['tag'] as string | undefined) ?? 'run',
+      };
+      const recipeEnv = recipe.options['env'] as
+        | Record<string, string>
+        | undefined;
+      if (recipeEnv) Object.assign(env, recipeEnv);
+      await ctx.exec(['node', 'playwright-runner.js'], {
+        via: options.via,
+        env,
+      });
       void options.steps;
+      return { artifact, bytes: 0, durationMs: Date.now() - start };
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Recipe plugin: sqlcmd — JSON snapshot via a SQL service
+// ---------------------------------------------------------------------------
+
+interface SqlcmdOptions {
+  readonly via: string;
+}
+
+const SQLCMD_DEFAULTS: ArtifactDefaults = { subdir: 'sql', ext: 'json' };
+
+export function sqlcmd(options: SqlcmdOptions): DeckbakePlugin {
+  return {
+    name: 'recipe-sqlcmd',
+    kind: 'sqlcmd',
+    validate(recipe) {
+      const inline = recipe.options['inline'];
+      const file = recipe.options['file'];
+      const hasInline = typeof inline === 'string';
+      const hasFile = typeof file === 'string';
+      if (hasInline === hasFile) {
+        return ['recipe.sqlcmd: exactly one of {inline, file} required'];
+      }
+      return [];
+    },
+    async record(ctx, recipe) {
+      const start = Date.now();
+      const artifact = ctx.resolveArtifact(recipe, SQLCMD_DEFAULTS);
+      await ctx.mkdirArtifactParent(artifact);
+      await ctx.exec(['sqlcmd', '-Q', String(recipe.options['inline'] ?? '')], {
+        via: options.via,
+      });
       return { artifact, bytes: 0, durationMs: Date.now() - start };
     },
   };
@@ -180,5 +255,6 @@ export const exampleConfig = defineConfig({
       featuresDir: 'browser/features',
       steps: './packages/bdd-steps/dist/index.js',
     }),
+    sqlcmd({ via: 'compose:mssql' }),
   ],
 });

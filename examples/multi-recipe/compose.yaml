@@ -1,0 +1,56 @@
+services:
+  # SQL Server for the sqlcmd recipe.
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: 'Y'
+      MSSQL_SA_PASSWORD: 'Y0urStrong!Pass'
+      MSSQL_PID: Developer
+    healthcheck:
+      # sqlcmd ships with the image; this is the canonical readiness probe.
+      test:
+        - CMD-SHELL
+        - >-
+          /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa
+          -P "$$MSSQL_SA_PASSWORD" -C -Q "SELECT 1" || exit 1
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  # Static landing page for the playwright recipe.
+  web:
+    image: nginx:alpine
+    volumes:
+      - ./web:/usr/share/nginx/html:ro
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://localhost/']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Terminal recorder (asciinema + asciinema-automation).
+  recorder:
+    build:
+      context: ../..
+      dockerfile: examples/multi-recipe/recorder/Dockerfile
+    command: ['sleep', 'infinity']
+    volumes:
+      - ./slides/public:/repo/examples/multi-recipe/slides/public
+      - ./slides/tapes:/repo/examples/multi-recipe/slides/tapes:ro
+    working_dir: /repo/examples/multi-recipe
+
+  # Playwright runner (BDD + playwright-bdd).
+  playwright:
+    build:
+      context: ./playwright
+      dockerfile: Dockerfile
+    command: ['sleep', 'infinity']
+    depends_on:
+      web:
+        condition: service_healthy
+    volumes:
+      - ./slides/features:/work/features:ro
+      - ./slides/steps:/work/steps:ro
+      - ./.deckbake/playwright-out:/out
+    working_dir: /work

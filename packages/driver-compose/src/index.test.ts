@@ -3,7 +3,6 @@ import {
   createLogger,
   createPipelineContext,
   createServiceRegistry,
-  DEFAULT_KIND_DEFAULTS,
   type Deck,
   type ExecResult,
   type RunOptions,
@@ -46,7 +45,6 @@ function makeCtx(
     deck,
     services: createServiceRegistry(),
     logger: createLogger(),
-    kindDefaults: DEFAULT_KIND_DEFAULTS,
     runOptions,
   });
 }

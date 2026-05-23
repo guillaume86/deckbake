@@ -76,7 +76,6 @@ describe('runBuild', () => {
     const result = await runBuild(config, deckPath, {
       execute: true,
       logger: silentLogger(),
-      kindDefaults: { fake: { subdir: 'fake', ext: 'fake' } },
     });
 
     expect(validate).toHaveBeenCalledTimes(2);
@@ -99,7 +98,6 @@ describe('runBuild', () => {
     const result = await runBuild(config, deckPath, {
       execute: false,
       logger: silentLogger(),
-      kindDefaults: { fake: { subdir: 'fake', ext: 'fake' } },
     });
 
     expect(record).not.toHaveBeenCalled();
@@ -120,7 +118,6 @@ describe('runBuild', () => {
     const result = await runBuild(config, deckPath, {
       execute: true,
       logger: silentLogger(),
-      kindDefaults: { fake: { subdir: 'fake', ext: 'fake' } },
     });
 
     expect(record).not.toHaveBeenCalled();
@@ -133,7 +130,6 @@ describe('runBuild', () => {
     const result = await runBuild(config, deckPath, {
       execute: true,
       logger: silentLogger(),
-      kindDefaults: { fake: { subdir: 'fake', ext: 'fake' } },
     });
     expect(result.issues).toHaveLength(2);
     expect(result.issues[0]).toMatch(/no plugin registered for kind 'fake'/);
@@ -169,7 +165,6 @@ describe('runBuild', () => {
     await runBuild({ plugins: [driver, recipe] }, deckPath, {
       execute: true,
       logger: silentLogger(),
-      kindDefaults: { fake: { subdir: 'fake', ext: 'fake' } },
     });
 
     expect(order).toEqual([
@@ -188,7 +183,7 @@ describe('runBuild', () => {
       name: 'recipe-fake',
       kind: 'fake',
       record: async (ctx, recipe) => {
-        seen.push(ctx.resolveArtifact(recipe));
+        seen.push(ctx.resolveArtifact(recipe, { subdir: 'fake', ext: 'fake' }));
         return { artifact: 'x', bytes: 0, durationMs: 1 };
       },
     };
@@ -196,7 +191,6 @@ describe('runBuild', () => {
     await runBuild(config, deckPath, {
       execute: true,
       logger: silentLogger(),
-      kindDefaults: { fake: { subdir: 'fake', ext: 'fake' } },
     });
     expect(seen[0]).toMatch(/slides\/public\/fake\/alpha\.fake$/);
     expect(seen[1]).toMatch(/slides\/public\/fake\/custom\.fake$/);

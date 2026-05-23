@@ -1,11 +1,13 @@
 import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import type { DeckbakePlugin } from '@deckbake/core';
+import type { ArtifactDefaults, DeckbakePlugin } from '@deckbake/core';
 
 export interface AsciinemaOptions {
   readonly via: string;
   readonly tapesDir?: string;
 }
+
+const ARTIFACT_DEFAULTS: ArtifactDefaults = { subdir: 'casts', ext: 'cast' };
 
 export function asciinema(opts: AsciinemaOptions): DeckbakePlugin {
   const tapesDir = opts.tapesDir ?? 'tapes';
@@ -27,7 +29,8 @@ export function asciinema(opts: AsciinemaOptions): DeckbakePlugin {
       const start = Date.now();
       const tape = recipe.options['tape'] as string;
       const tapePath = resolveTape(ctx.deck.dir, tapesDir, tape);
-      const castPath = ctx.resolveArtifact(recipe);
+      const castPath = ctx.resolveArtifact(recipe, ARTIFACT_DEFAULTS);
+      await ctx.mkdirArtifactParent(castPath);
       await ctx.exec(
         [
           'asciinema-automation',

@@ -1,5 +1,8 @@
-import { type KindDefault, resolveArtifact } from './resolve-artifact.js';
+import { mkdir } from 'node:fs/promises';
+import { dirname, isAbsolute, resolve } from 'node:path';
+import { resolveArtifact } from './resolve-artifact.js';
 import type {
+  ArtifactDefaults,
   Deck,
   ExecFn,
   Logger,
@@ -16,7 +19,6 @@ export interface CreateContextOptions {
   readonly deck: Deck;
   readonly services: ServiceRegistry;
   readonly logger: Logger;
-  readonly kindDefaults: Readonly<Record<string, KindDefault>>;
   readonly state?: Map<string, unknown>;
   readonly runOptions?: RunOptions;
 }
@@ -27,17 +29,12 @@ export function createPipelineContext(
   return buildContext(opts, null);
 }
 
-export function withSlide(
-  ctx: PipelineContext,
-  slide: Slide,
-  kindDefaults: Readonly<Record<string, KindDefault>>,
-): PipelineContext {
+export function withSlide(ctx: PipelineContext, slide: Slide): PipelineContext {
   return buildContext(
     {
       deck: ctx.deck,
       services: ctx.services,
       logger: ctx.logger,
-      kindDefaults,
       state: ctx.state,
       runOptions: ctx.runOptions,
     },
@@ -74,14 +71,26 @@ function buildContext(
     logger: opts.logger,
     exec,
     runOptions,
-    resolveArtifact(recipe: Recipe, suggested?: string) {
-      const title = suggested ?? slide?.title;
+    resolveArtifact(recipe: Recipe, defaults: ArtifactDefaults) {
+      const title = slide?.title;
       if (!title) {
         throw new Error(
-          'resolveArtifact: no slide title in scope; pass `suggested` explicitly when calling outside a recipe',
+          'resolveArtifact: no slide title in scope; only call inside record()/validate()',
         );
       }
-      return resolveArtifact(recipe, opts.deck, title, opts.kindDefaults);
+      return resolveArtifact(recipe, opts.deck, title, defaults);
+    },
+    async mkdirArtifactParent(artifactPath: string) {
+      // Match the pre-Phase-3 ensureArtifactDir behaviour: resolve against
+      // process.cwd(), not deck.dir. The artifact path is rendered as
+      // `<deck.publicDir>/<subdir>/<file>` where deck.publicDir defaults
+      // to 'slides/public' — that's relative to the CLI's working dir,
+      // not to deck.dir. Changing the anchor here would silently move
+      // artifact output for every existing deck.
+      const absolute = isAbsolute(artifactPath)
+        ? artifactPath
+        : resolve(process.cwd(), artifactPath);
+      await mkdir(dirname(absolute), { recursive: true });
     },
   };
 }

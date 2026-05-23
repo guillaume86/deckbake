@@ -127,7 +127,18 @@ export interface PipelineContext {
   readonly logger: Logger;
   readonly exec: ExecFn;
   readonly runOptions: RunOptions;
-  resolveArtifact(recipe: Recipe, suggested?: string): string;
+  // Each plugin passes its own {subdir, ext} — core has no kind registry.
+  resolveArtifact(recipe: Recipe, defaults: ArtifactDefaults): string;
+  // Guarantees the artifact's parent dir exists on the host before the
+  // plugin writes (or the runner inside a container writes through a bind
+  // mount). Some recorders silently exit 0 if the dir is missing; plugins
+  // call this once after resolveArtifact and before exec.
+  mkdirArtifactParent(artifactPath: string): Promise<void>;
+}
+
+export interface ArtifactDefaults {
+  readonly subdir: string;
+  readonly ext: string;
 }
 
 // ---------------------------------------------------------------------------

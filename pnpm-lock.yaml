@@ -27,6 +27,33 @@ importers:
         specifier: ^4.1.0
         version: 4.1.7(@types/node@22.19.19)(vite@8.0.14(@types/node@22.19.19)(jiti@2.7.0)(yaml@2.9.0))
 
+  examples/multi-recipe:
+    dependencies:
+      '@deckbake/driver-compose':
+        specifier: workspace:*
+        version: link:../../packages/driver-compose
+      '@deckbake/recipe-asciinema':
+        specifier: workspace:*
+        version: link:../../packages/recipe-asciinema
+      '@deckbake/recipe-playwright-bdd':
+        specifier: workspace:*
+        version: link:../../packages/recipe-playwright-bdd
+      '@deckbake/recipe-sqlcmd':
+        specifier: workspace:*
+        version: link:../../packages/recipe-sqlcmd
+      '@slidev/cli':
+        specifier: ^52.0.0
+        version: 52.15.2(@nuxt/kit@3.21.6)(@types/markdown-it@14.1.2)(@types/node@22.19.19)(@vue/compiler-sfc@3.5.34)(markdown-it@14.1.1)(postcss@8.5.15)(solid-js@1.9.13)
+      '@slidev/theme-default':
+        specifier: '*'
+        version: 0.25.0
+      deckbake:
+        specifier: workspace:*
+        version: link:../../packages/deckbake
+      vue:
+        specifier: ^3.5.0
+        version: 3.5.34(typescript@5.9.3)
+
   examples/walking-skeleton:
     dependencies:
       '@deckbake/driver-compose':
@@ -49,7 +76,7 @@ importers:
         version: link:../../packages/deckbake
       vue:
         specifier: ^3.5.0
-        version: 3.5.34(typescript@5.9.3)
+        version: 3.5.34(typescript@6.0.3)
 
   packages/core:
     dependencies:

@@ -191,29 +191,86 @@ against a stay-alive container, end-to-end.
 
 ## Phase 3 — Browser + SQL recipes
 
+**Status**: shipped.
+
 **Goal**: all three recipe kinds work; a deck mixing them produces all
 three artifact types in one build.
 
 **Done when**:
-- `@deckbake/recipe-playwright-bdd`: backend drives Playwright + a BDD
-  runner; accepts a `steps:` path option; passes recipe-level `tenant:`
-  to the runner via env; ships `BrowserCast.vue` with the chapter strip
+- `@deckbake/recipe-playwright-bdd`: dispatches an exec via `via:`
+  against a consumer-provided playwright runner; supports `feature:`
+  (file-based) and `gherkin:` (inline synth); passes plugin-owned
+  `DECKBAKE_*` env (`TAG`, `OUT_DIR`, `FEATURES_DIR`, `STEPS_DIR`) plus
+  the recipe's `env:` block verbatim; ships `BrowserCast.vue` with the
+  chapter strip
 - `@deckbake/recipe-sqlcmd`: backend exec's sqlcmd via the configured
-  service; writes JSON in the shape `<SqlResult>` reads; ships
-  `SqlResult.vue`
-- A multi-recipe example deck exercises all three kinds and produces
-  three artifacts in one build
+  service through `bash -c '...' wrapper "$1"` so `$MSSQL_SA_PASSWORD`
+  expands inside the container; supports `inline:` / `file:` /
+  `expect:`; preserves the inline `-- expect: <substring>` convention
+  from mpleo-demos; writes JSON in the shape `SqlResult.vue` reads
+- `examples/multi-recipe/` exercises all three kinds against a full
+  compose stack (mssql + nginx + recorder + playwright) and a single
+  `deckbake build --execute` produces a `.cast` + `.json` + `.webm`
+- `multi-recipe-e2e.test.ts` gated by `DECKBAKE_E2E=1` validates the
+  above; CI workflow runs it on ubuntu-latest
+
+**Decisions that bind forward**:
+- **Plugins own their artifact defaults.** Core's `resolveArtifact` is
+  kind-agnostic; plugins pass `{subdir, ext}` at call time. Adding a
+  third-party recipe plugin no longer touches core. `DEFAULT_KIND_DEFAULTS`
+  and the registry-keyed lookup are removed from
+  [packages/core/src/resolve-artifact.ts](packages/core/src/resolve-artifact.ts).
+- **`ctx.mkdirArtifactParent(path)` helper** preserves the Phase 2
+  "runtime guarantees artifact parent dir exists" guarantee without
+  core knowing about kinds. Plugins call it once after `resolveArtifact`
+  before exec or write.
+- **`env:` block on recipes is the generic frontmatter→runner seam.**
+  No consumer concept (tenant routing, storage state, auth tokens) lives
+  in any deckbake plugin; consumers pipe them through `env:` and the
+  runner reads what it cares about. Phase 4 mpleo-demos uses
+  `env: { TENANT: ... }`, not a plugin-side `tenant:` field. The
+  Phase 3 spec text mentioning `tenant:` was rewritten in light of this.
+- **`DECKBAKE_*` env prefix is plugin-owned (reserved).** Recipes
+  cannot set keys with this prefix; validate-time rejects collisions.
+  Enforced in `recipe-playwright-bdd` and inherited by any future
+  recipe that publishes plugin-owned env.
+- **`{ host, container }` path pairs for env-conveyed paths.**
+  `recipe-playwright-bdd`'s `featuresDir` / `stepsDir` / `outDir`
+  accept `PathPair = string | { host, container }`. Strings normalise
+  to identical pairs (works for driver-local). The pair shape sidesteps
+  a missing capability in `driver-compose` (`composeExec` rewrites arg
+  paths but not env values — see
+  [packages/driver-compose/src/index.ts:107–116](packages/driver-compose/src/index.ts)).
+  Future recipes that publish container-side paths via env should
+  follow the same pattern, or driver-compose can be extended to
+  translate env values later.
+- **Runner contract is documented in the plugin's source header**,
+  not enforced by code: the runner answers to env vars and writes
+  `<DECKBAKE_TAG>.webm` to `<DECKBAKE_OUT_DIR>`. The plugin doesn't
+  ship a runner image — consumers bring their own (see
+  `examples/multi-recipe/playwright/`).
+- **`recipe-sqlcmd` JSON output shape is locked** by `SqlResult.vue`'s
+  read: `{ query, columns, rows, ranAt, durationMs }`. Phase 4 must
+  preserve this shape verbatim or migrate the Vue component in lockstep.
+- **Inline gherkin support uses `<featuresDir>/.synth/<tag>.feature`.**
+  The plugin writes the file before exec and cleans up after (success
+  or failure). Consumers gitignore `**/.synth/`. Single-shot per
+  build; deck-scoping (mpleo's `DECK_NAME` pattern) deferred.
+- **Two test scopes for the playwright recipe plugin:** unit tests
+  mock `ctx.exec` and simulate the runner; e2e tests
+  (`multi-recipe-e2e.test.ts`) drive a real playwright container with
+  bddgen + real `playwright test` + real video capture. Don't let
+  e2e-only behaviours (browser launch, video sidecars) sneak into the
+  unit suite — the e2e gate exists precisely so unit tests stay fast.
 
 **Notes**:
-- This phase pressure-tests cross-recipe state (`ctx.state`). If the
-  example needs asciinema → sqlcmd state sharing, plumb the convention
-  now; otherwise defer it until a real consumer needs it.
-- The BDD step library is just a `steps:` path — the playwright-bdd
-  plugin imports it. Don't bake a generic step library into the plugin.
-- Extend `DEFAULT_KIND_DEFAULTS` in `@deckbake/core` with
-  `playwright-bdd: { subdir: 'videos', ext: 'webm' }` and
-  `sqlcmd: { subdir: 'sql', ext: 'json' }` — matches USECASES.md's
-  default artefact-placement convention.
+- Cross-recipe state via `ctx.state` was not exercised — the
+  multi-recipe example has no narrative dependency between recipes.
+  Convention deferred until a real consumer needs it (likely Phase 4).
+- The playwright runner image (`examples/multi-recipe/playwright/`) is
+  example-specific. Following the "second-consumer triggers
+  abstraction" rule from Phase 4 "Notes", it does not get extracted
+  into a shared `@deckbake/runner-playwright` package yet.
 
 ## Phase 4 — Mpleo-demos migration
 

@@ -1,0 +1,21 @@
+{
+  "name": "@deckbake/example-multi-recipe",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "deckbake build --execute --config deckbake.compose.config.ts && slidev build slides/slides.md",
+    "dev": "slidev slides/slides.md",
+    "dry": "deckbake build --config deckbake.compose.config.ts"
+  },
+  "dependencies": {
+    "@deckbake/driver-compose": "workspace:*",
+    "@deckbake/recipe-asciinema": "workspace:*",
+    "@deckbake/recipe-playwright-bdd": "workspace:*",
+    "@deckbake/recipe-sqlcmd": "workspace:*",
+    "@slidev/cli": "^52.0.0",
+    "@slidev/theme-default": "*",
+    "deckbake": "workspace:*",
+    "vue": "^3.5.0"
+  }
+}

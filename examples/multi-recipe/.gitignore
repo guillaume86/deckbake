@@ -1,0 +1,8 @@
+.deckbake/
+node_modules/
+slides/dist/
+slides/public/casts/*.cast
+slides/public/sql/*.json
+slides/public/videos/*.webm
+slides/public/videos/*.vtt
+slides/public/videos/*.timeline.json

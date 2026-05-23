@@ -1,0 +1,158 @@
+// Plugin contract for deckbake.
+//
+// This file is the canonical type sketch — every architectural decision in
+// CLAUDE.md and every requirement in USECASES.md must be expressible here
+// without contortion. A worked example lives in
+// ./__pressure_test__/example.ts; if a future change to this file forces
+// the example to twist into shape, treat it as a smell.
+//
+// Open questions (also tracked in CLAUDE.md):
+//   - ServiceRegistry typing: name-string-keyed today; promote to phantom-
+//     typed once a second consumer needs cross-package safety.
+//   - ctx.state conventions: define when a second plugin needs to share state.
+
+// ---------------------------------------------------------------------------
+// Deck + recipe shape
+// ---------------------------------------------------------------------------
+
+export interface Recipe {
+  readonly kind: string;
+  readonly options: Readonly<Record<string, unknown>>;
+  readonly artifact?: string;
+}
+
+export interface Slide {
+  readonly index: number;
+  readonly title: string;
+  readonly hidden: boolean;
+  readonly recipe: Recipe | null;
+}
+
+export interface Deck {
+  readonly name: string;
+  readonly path: string;
+  readonly publicDir: string;
+  readonly outDir: string;
+  readonly slides: readonly Slide[];
+  readonly headmatter: Readonly<Record<string, unknown>>;
+}
+
+// ---------------------------------------------------------------------------
+// Exec + services — the seam between recipe plugins and drivers.
+// Drivers register service handles in buildStart; recipe plugins consume
+// them by name via the `via:` option, never by importing a driver package.
+// ---------------------------------------------------------------------------
+
+export interface ExecResult {
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly exitCode: number;
+}
+
+export interface ExecOptions {
+  readonly cwd?: string;
+  readonly env?: Readonly<Record<string, string>>;
+  readonly stdin?: string | Uint8Array;
+  readonly via?: string;
+  readonly tee?: string;
+}
+
+export type ExecFn = (
+  cmd: readonly string[],
+  opts?: ExecOptions,
+) => Promise<ExecResult>;
+
+export interface ServiceHandle {
+  readonly driver: string;
+  readonly name: string;
+  readonly exec?: ExecFn;
+  readonly [key: string]: unknown;
+}
+
+export interface ServiceRegistry {
+  set(ref: string, handle: ServiceHandle): void;
+  get(ref: string): ServiceHandle | undefined;
+  require(ref: string): ServiceHandle;
+  list(): readonly string[];
+}
+
+// ---------------------------------------------------------------------------
+// Pipeline context — passed to every plugin hook
+// ---------------------------------------------------------------------------
+
+export interface Logger {
+  step(msg: string): void;
+  warn(msg: string): void;
+  error(msg: string): void;
+}
+
+export interface PipelineContext {
+  readonly deck: Deck;
+  readonly state: Map<string, unknown>;
+  readonly services: ServiceRegistry;
+  readonly logger: Logger;
+  readonly exec: ExecFn;
+  resolveArtifact(recipe: Recipe, suggested?: string): string;
+}
+
+// ---------------------------------------------------------------------------
+// Plugin contract — one shape for recipe plugins and drivers.
+// A plugin is a "recipe plugin" iff it declares `kind` and `record`.
+// Anything else (drivers, observers, telemetry) implements only lifecycle.
+// ---------------------------------------------------------------------------
+
+export interface RecipeResult {
+  readonly artifact: string;
+  readonly bytes: number;
+  readonly durationMs: number;
+  readonly extra?: Readonly<Record<string, unknown>>;
+}
+
+export interface BuildSummary {
+  readonly recorded: number;
+  readonly skipped: number;
+  readonly failed: number;
+  readonly totalMs: number;
+  readonly perKind: Readonly<Record<string, { count: number; ms: number }>>;
+}
+
+export interface DeckbakePlugin {
+  readonly name: string;
+
+  // -- recipe-plugin members ------------------------------------------------
+  readonly kind?: string;
+  validate?(recipe: Recipe, ctx: PipelineContext): readonly string[];
+  record?(ctx: PipelineContext, recipe: Recipe): Promise<RecipeResult>;
+
+  // -- lifecycle hooks (any plugin can use any of these) --------------------
+  configResolved?(ctx: PipelineContext): void | Promise<void>;
+  buildStart?(ctx: PipelineContext): void | Promise<void>;
+  recipeStart?(ctx: PipelineContext, recipe: Recipe): void | Promise<void>;
+  recipeEnd?(
+    ctx: PipelineContext,
+    recipe: Recipe,
+    result: RecipeResult | Error,
+  ): void | Promise<void>;
+  buildEnd?(
+    ctx: PipelineContext,
+    summary: BuildSummary,
+  ): void | Promise<void>;
+}
+
+// ---------------------------------------------------------------------------
+// Config + defineConfig
+// ---------------------------------------------------------------------------
+
+export interface DeckbakeConfig {
+  readonly deck?: string;
+  readonly outDir?: string;
+  readonly plugins: readonly DeckbakePlugin[];
+}
+
+export type DeckbakeConfigInput =
+  | DeckbakeConfig
+  | (() => DeckbakeConfig | Promise<DeckbakeConfig>);
+
+export function defineConfig(input: DeckbakeConfigInput): DeckbakeConfigInput {
+  return input;
+}

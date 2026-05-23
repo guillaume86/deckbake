@@ -1,0 +1,30 @@
+{
+  "name": "deckbake",
+  "version": "0.0.0",
+  "description": "Metapackage: deckbake CLI + sensible defaults.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "deckbake": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@deckbake/core": "workspace:*",
+    "@deckbake/driver-local": "workspace:*"
+  }
+}

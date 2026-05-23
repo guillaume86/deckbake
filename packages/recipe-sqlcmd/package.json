@@ -1,0 +1,31 @@
+{
+  "name": "@deckbake/recipe-sqlcmd",
+  "version": "0.0.0",
+  "description": "deckbake recipe: SQL snapshot via sqlcmd, with the <SqlResult> Slidev component.",
+  "license": "MIT",
+  "type": "module",
+  "keywords": ["slidev", "slidev-addon", "deckbake-plugin"],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "components"
+  ],
+  "slidev": {
+    "slidevVersion": "^52.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@deckbake/core": "workspace:*"
+  }
+}

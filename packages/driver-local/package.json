@@ -1,0 +1,26 @@
+{
+  "name": "@deckbake/driver-local",
+  "version": "0.0.0",
+  "description": "deckbake driver: run plugins on the host, no containers.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@deckbake/core": "workspace:*"
+  }
+}

@@ -123,3 +123,28 @@ three artifact types in one build.
 - Stop here for v0.1.0. Consider extracting any reusable BDD helpers
   into a `@deckbake/bdd-helpers` package only after a *second* consumer
   appears — premature abstraction is the bigger risk.
+
+## Phase 5 — Port asciinema-automation to Node
+
+**Goal**: `@deckbake/recipe-asciinema` drives the recording natively, so
+the plugin doesn't need `pip install asciinema-automation` (or Python on
+PATH) on the host running the build.
+
+**Done when**:
+- A Node port of the `#$ expect <regex>` / `#$ wait <ms>` tape DSL lives
+  inside `@deckbake/recipe-asciinema` (or a sibling package), using
+  `node-pty` for the pseudo-terminal seam and a small regex-driven flow
+  loop in TS
+- The plugin's `record()` switches from shelling out to
+  `asciinema-automation` to calling the in-process port
+- The walking-skeleton example builds end-to-end with no Python dependency
+- All mpleo-demos tapes still produce identical-shape casts (idle gaps
+  preserved within tolerance)
+
+**Notes**:
+- The pexpect-based Python implementation is small (≈300 LoC). Port the
+  flow logic, not the abstraction — keep the surface tight enough that a
+  second tape DSL could swap in later without touching `record()`.
+- Phase 1 ships shelling out to `asciinema-automation`; the migration in
+  Phase 4 keeps using that. This phase replaces the underlying tool
+  without changing the contract.

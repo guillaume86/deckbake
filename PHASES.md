@@ -130,21 +130,42 @@ three artifact types in one build.
 the plugin doesn't need `pip install asciinema-automation` (or Python on
 PATH) on the host running the build.
 
+**Why this is now urgent** (surfaced during Phase 1 verification):
+`asciinema-automation` (latest 0.2.4) was built against
+`asciinema` **v2.x** (the Python CLI). It parses asciinema's v2 startup
+banner (`recording asciicast to <file>`) and passes v2-only flags
+(`--cols`/`--rows`). Upstream asciinema is now on **v3.x** (Rust
+rewrite): different banner, no `--cols`/`--rows` (replaced by
+`--window-size COLSxROWS`), default output format is asciicast-v3 (not
+v2). v3 also dropped Windows support entirely. The result: the working
+toolchain is now Debian-only (apt's asciinema v2 + `pip install
+asciinema-automation==0.2.2`), and that line is unmaintained. We're
+pinned to a legacy stack that ages out further every release.
+
 **Done when**:
 - A Node port of the `#$ expect <regex>` / `#$ wait <ms>` tape DSL lives
   inside `@deckbake/recipe-asciinema` (or a sibling package), using
   `node-pty` for the pseudo-terminal seam and a small regex-driven flow
   loop in TS
-- The plugin's `record()` switches from shelling out to
-  `asciinema-automation` to calling the in-process port
-- The walking-skeleton example builds end-to-end with no Python dependency
-- All mpleo-demos tapes still produce identical-shape casts (idle gaps
-  preserved within tolerance)
+- The port targets asciinema v3 output (asciicast-v3 JSON-lines) — read
+  https://docs.asciinema.org/manual/asciicast/v3/ for the schema. Or
+  emit the format directly from `node-pty` capture without invoking
+  `asciinema rec` at all (the format is simple enough).
+- The plugin's `record()` no longer shells out to Python OR to the
+  asciinema CLI; everything happens in-process.
+- The walking-skeleton example builds end-to-end with no Python or
+  asciinema-CLI dependency.
+- All mpleo-demos tapes still produce playable casts (idle gaps
+  preserved within tolerance).
+- The Phase 1 verify.sh image no longer needs apt asciinema or pip.
 
 **Notes**:
 - The pexpect-based Python implementation is small (≈300 LoC). Port the
   flow logic, not the abstraction — keep the surface tight enough that a
   second tape DSL could swap in later without touching `record()`.
-- Phase 1 ships shelling out to `asciinema-automation`; the migration in
-  Phase 4 keeps using that. This phase replaces the underlying tool
-  without changing the contract.
+- Phase 1 ships shelling out to `asciinema-automation` against asciinema
+  v2; the migration in Phase 4 keeps using that. This phase replaces the
+  underlying tool without changing the per-slide `recipe:` contract.
+- Consider whether `node-pty` belongs in `@deckbake/recipe-asciinema`
+  directly (heavy native dep with prebuilds) or in a sibling
+  `@deckbake/pty` so other recipe plugins can reuse it.

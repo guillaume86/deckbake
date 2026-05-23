@@ -31,6 +31,7 @@ export interface Slide {
 export interface Deck {
   readonly name: string;
   readonly path: string;
+  readonly dir: string;
   readonly publicDir: string;
   readonly outDir: string;
   readonly slides: readonly Slide[];

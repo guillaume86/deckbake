@@ -19,5 +19,8 @@
     "build": "tsc -b",
     "typecheck": "tsc -b",
     "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@slidev/parser": "^52.15.2"
   }
 }

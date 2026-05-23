@@ -8,3 +8,9 @@ coverage/
 *.log
 *.tsbuildinfo
 .vitest-cache/
+
+# Generated artefacts in example decks (recorded casts, captured videos).
+# Source-of-truth lives in tapes/ and features/; the binaries get rebuilt
+# by `deckbake build --execute`. Consumer decks may choose to commit them.
+examples/*/slides/public/casts/
+examples/*/slides/public/videos/

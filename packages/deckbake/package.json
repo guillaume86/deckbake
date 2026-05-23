@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@deckbake/core": "workspace:*",
-    "@deckbake/driver-local": "workspace:*"
+    "@deckbake/driver-local": "workspace:*",
+    "jiti": "^2.7.0"
   }
 }

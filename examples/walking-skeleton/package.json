@@ -1,0 +1,19 @@
+{
+  "name": "@deckbake/example-walking-skeleton",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "deckbake build --execute && slidev build slides/slides.md",
+    "dev": "slidev slides/slides.md",
+    "dry": "deckbake build"
+  },
+  "dependencies": {
+    "@deckbake/driver-local": "workspace:*",
+    "@deckbake/recipe-asciinema": "workspace:*",
+    "@slidev/cli": "^52.0.0",
+    "@slidev/theme-default": "*",
+    "deckbake": "workspace:*",
+    "vue": "^3.5.0"
+  }
+}

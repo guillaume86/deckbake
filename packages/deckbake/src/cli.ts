@@ -13,18 +13,28 @@ import {
 } from '@deckbake/core';
 import local from '@deckbake/driver-local';
 import { createJiti } from 'jiti';
+import { runAdd } from './commands/add.js';
+import { runInit } from './commands/init.js';
+import { runRemove } from './commands/remove.js';
 
 const HELP = `deckbake <command> [options]
 
 commands:
-  build           parse the deck and dispatch recipes
+  build               parse the deck and dispatch recipes
+  init                adopt deckbake into an existing Slidev project
+  add <name>          install a plugin and wire it into the deck
+  remove <name>       reverse 'deckbake add'
 
 build options:
-  --execute       actually record artefacts (default: dry-run)
-  --keep-up, -k   skip teardown (e.g. 'docker compose down') for debugging
-  --deck <path>   path to slides.md (default: slides.md)
-  --config <path> path to deckbake.config.ts (optional; addons-only when absent)
-  -h, --help      show this help
+  --execute           actually record artefacts (default: dry-run)
+  --keep-up, -k       skip teardown (e.g. 'docker compose down') for debugging
+  --deck <path>       path to slides.md (default: slides.md)
+  --config <path>     path to deckbake.config.ts (optional; addons-only when absent)
+
+add / init options:
+  --no-example        skip appending an example slide
+
+  -h, --help          show this help
 `;
 
 async function main(): Promise<number> {
@@ -36,6 +46,7 @@ async function main(): Promise<number> {
       'keep-up': { type: 'boolean', short: 'k', default: false },
       deck: { type: 'string' },
       config: { type: 'string' },
+      example: { type: 'boolean', default: true },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
@@ -46,14 +57,33 @@ async function main(): Promise<number> {
   }
 
   const command = positionals[0];
-  if (command !== 'build') {
-    process.stderr.write(`deckbake: unknown command '${command}'\n${HELP}`);
-    return 2;
-  }
-
   const cwd = process.cwd();
-  // --config is only fatal if the user explicitly named one; without the
-  // flag, a missing default file is fine and we run in addons-only mode.
+  const deckPath = absolutize(cwd, values.deck ?? 'slides.md');
+
+  switch (command) {
+    case 'build':
+      return runBuildCommand(cwd, deckPath, values);
+    case 'add':
+      return runAddCommand(cwd, deckPath, positionals, values);
+    case 'remove':
+      return runRemoveCommand(cwd, deckPath, positionals);
+    case 'init':
+      return runInitCommand(cwd, deckPath, values);
+    default:
+      process.stderr.write(`deckbake: unknown command '${command}'\n${HELP}`);
+      return 2;
+  }
+}
+
+async function runBuildCommand(
+  cwd: string,
+  initialDeckPath: string,
+  values: {
+    execute?: boolean;
+    'keep-up'?: boolean;
+    config?: string | undefined;
+  },
+): Promise<number> {
   const configFlag = values.config;
   const configPath = absolutize(cwd, configFlag ?? 'deckbake.config.ts');
   const configFound = existsSync(configPath);
@@ -64,7 +94,16 @@ async function main(): Promise<number> {
   const config: DeckbakeConfig = configFound
     ? await loadConfig(configPath)
     : { plugins: [] };
-  const deckPath = absolutize(cwd, values.deck ?? config.deck ?? 'slides.md');
+  // config.deck (if set) takes precedence over the global default, but a
+  // user-supplied --deck (already in initialDeckPath when not the default)
+  // wins over both. parseArgs gives us only the literal flag; the global
+  // default-vs-flag distinction is preserved by passing the original here.
+  const deckPath = absolutize(
+    cwd,
+    initialDeckPath === absolutize(cwd, 'slides.md') && config.deck
+      ? config.deck
+      : initialDeckPath,
+  );
   if (!existsSync(deckPath)) {
     process.stderr.write(`deckbake: deck not found at ${deckPath}\n`);
     return 2;
@@ -72,8 +111,6 @@ async function main(): Promise<number> {
 
   const logger = createLogger();
 
-  // Resolve addons from slides.md headmatter, dynamic-load the auto-wireable
-  // ones, and merge with the explicit config.plugins (explicit wins).
   const deck = await parseDeck(deckPath);
   const headAddons = readAddons(deck.headmatter);
   const explicitKinds = new Set(
@@ -90,15 +127,12 @@ async function main(): Promise<number> {
 
   const merged: DeckbakePlugin[] = [...config.plugins, ...addonPlugins];
 
-  // Implicit local driver: if nothing in the merged list publishes any
-  // capability, register driver-local automatically so recipes have an
-  // 'exec' / 'interactive-shell' service to bind to.
   const hasProvider = merged.some(
     (p) => (p.capabilities?.provides ?? []).length > 0,
   );
   const finalPlugins = hasProvider ? merged : [local(), ...merged];
-
   const finalConfig: DeckbakeConfig = { ...config, plugins: finalPlugins };
+
   const result = await runBuild(finalConfig, deckPath, {
     execute: Boolean(values.execute),
     keepUp: Boolean(values['keep-up']),
@@ -107,6 +141,63 @@ async function main(): Promise<number> {
 
   if (result.issues.length > 0) return 1;
   if (result.summary.failed > 0) return 1;
+  return 0;
+}
+
+async function runAddCommand(
+  cwd: string,
+  deckPath: string,
+  positionals: readonly string[],
+  values: { example?: boolean },
+): Promise<number> {
+  const name = positionals[1];
+  if (!name) {
+    process.stderr.write('deckbake add: missing plugin name\n');
+    return 2;
+  }
+  if (!existsSync(deckPath)) {
+    process.stderr.write(
+      `deckbake add: no deck at ${deckPath} (run 'deckbake init' first or use --deck)\n`,
+    );
+    return 2;
+  }
+  await runAdd({
+    projectDir: cwd,
+    deckPath,
+    name,
+    withExample: values.example !== false,
+  });
+  return 0;
+}
+
+async function runRemoveCommand(
+  cwd: string,
+  deckPath: string,
+  positionals: readonly string[],
+): Promise<number> {
+  const name = positionals[1];
+  if (!name) {
+    process.stderr.write('deckbake remove: missing plugin name\n');
+    return 2;
+  }
+  if (!existsSync(deckPath)) {
+    process.stderr.write(`deckbake remove: no deck at ${deckPath}\n`);
+    return 2;
+  }
+  await runRemove({ projectDir: cwd, deckPath, name });
+  return 0;
+}
+
+async function runInitCommand(
+  cwd: string,
+  deckPath: string,
+  values: { example?: boolean },
+): Promise<number> {
+  await runInit({
+    projectDir: cwd,
+    deckPath,
+    withExample: values.example !== false,
+  });
   return 0;
 }
 

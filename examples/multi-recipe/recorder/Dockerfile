@@ -1,8 +1,7 @@
-# Recorder image. Phase 7: the asciinema toolchain (apt asciinema +
-# pip asciinema-automation + the PS1='\n>>> ' / pager-neutralising env)
-# is gone — @deckbake/recipe-asciinema now drives the recording in-process
-# from the host via node-pty, so this container only needs a usable bash
-# (and whatever the consumer wants to run inside it).
+# Recorder image. Phase 7: the asciinema CLI, asciinema-automation pip
+# package, and PS1='\n>>> ' / pager-neutralising env are gone —
+# @deckbake/recipe-asciinema now drives the recording from the host via
+# node-pty, so this container only needs an interactive bash.
 
 FROM node:22-bookworm-slim
 

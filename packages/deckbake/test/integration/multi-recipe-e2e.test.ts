@@ -20,27 +20,9 @@ const CLI_PATH = join(REPO_ROOT, 'packages', 'deckbake', 'dist', 'cli.js');
 const COMPOSE_FILE = join(EXAMPLE_DIR, 'compose.yaml');
 const PROJECT = 'deckbake-multi-recipe';
 
-const CAST_PATH = join(
-  EXAMPLE_DIR,
-  'slides',
-  'public',
-  'deckbake',
-  'hello.cast',
-);
-const SQL_PATH = join(
-  EXAMPLE_DIR,
-  'slides',
-  'public',
-  'deckbake',
-  'db-state.json',
-);
-const WEBM_PATH = join(
-  EXAMPLE_DIR,
-  'slides',
-  'public',
-  'deckbake',
-  'landing-page.webm',
-);
+const CAST_PATH = join(EXAMPLE_DIR, 'public', 'deckbake', 'hello.cast');
+const SQL_PATH = join(EXAMPLE_DIR, 'public', 'deckbake', 'db-state.json');
+const WEBM_PATH = join(EXAMPLE_DIR, 'public', 'deckbake', 'landing-page.webm');
 
 const isEnabled = process.env['DECKBAKE_E2E'] === '1';
 

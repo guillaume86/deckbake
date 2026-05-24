@@ -4,8 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "build": "deckbake build --execute --config deckbake.compose.config.ts && slidev build slides/slides.md",
-    "dev": "slidev slides/slides.md",
+    "build": "deckbake build --execute --config deckbake.compose.config.ts && slidev build",
+    "dev": "slidev",
     "dry": "deckbake build --config deckbake.compose.config.ts"
   },
   "dependencies": {

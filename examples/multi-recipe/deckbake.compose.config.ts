@@ -5,13 +5,11 @@ import sqlcmd from '@deckbake/recipe-sqlcmd';
 import { defineConfig } from 'deckbake';
 
 export default defineConfig({
-  deck: 'slides/slides.md',
   plugins: [
     compose({
       // Paths in driver-compose options resolve relative to deck.dir
-      // (where slides.md lives). compose.yaml sits at the example root,
-      // so reach up one level.
-      file: '../compose.yaml',
+      // (where slides.md lives — the example root since Phase 8).
+      file: 'compose.yaml',
       services: ['mssql', 'web', 'recorder', 'playwright'],
       project: 'deckbake-multi-recipe',
       build: process.env.DECKBAKE_BUILD === '1',
@@ -20,12 +18,12 @@ export default defineConfig({
       // recorder service's `volumes:` declaration in compose.yaml.
       mounts: [
         {
-          host: 'tapes',
-          container: '/repo/examples/multi-recipe/slides/tapes',
+          host: 'recipes',
+          container: '/repo/examples/multi-recipe/recipes',
         },
       ],
     }),
-    asciinema({ via: 'compose:recorder', tapesDir: 'tapes' }),
+    asciinema({ via: 'compose:recorder' }),
     sqlcmd({ via: 'compose:mssql' }),
     playwrightBdd({
       via: 'compose:playwright',
@@ -36,7 +34,7 @@ export default defineConfig({
       // outDir.host is relative to deck.dir; the compose mount bridges
       // it to /out inside the container.
       outDir: {
-        host: '../.deckbake/playwright-out',
+        host: '.deckbake/playwright-out',
         container: '/out',
       },
     }),

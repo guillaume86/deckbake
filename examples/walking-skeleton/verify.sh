@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Phase 1 walking-skeleton verification.
+# Walking-skeleton verification.
 #
-# Builds the example end-to-end in a Linux container (asciinema +
-# asciinema-automation don't support native Windows), captures the
-# resulting cast back to the host, and optionally runs the Slidev build.
+# Builds the example end-to-end in a Linux container (cast-recorder's
+# node-pty doesn't ship Windows prebuilds), captures the resulting cast
+# back to the host, and optionally runs the Slidev build.
 #
 # Usage (from the repo root or from this directory):
 #   examples/walking-skeleton/verify.sh         # dry-run + execute, no Slidev
@@ -16,8 +16,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 EXAMPLE_DIR="${SCRIPT_DIR}"
-PUBLIC_DIR="${EXAMPLE_DIR}/slides/public"
-mkdir -p "${PUBLIC_DIR}/casts"
+PUBLIC_DIR="${EXAMPLE_DIR}/public"
+mkdir -p "${PUBLIC_DIR}/deckbake"
 
 # Docker Desktop on Windows needs a Windows-style host path for -v;
 # cygpath translates Git Bash's unix-style $PWD when available.
@@ -39,18 +39,18 @@ docker build \
 
 PUBLIC_HOST="$(host_path "${PUBLIC_DIR}")"
 
-echo "==> deckbake build --execute (produces slides/public/casts/hello.cast)"
+echo "==> deckbake build --execute (produces public/deckbake/hello.cast)"
 docker run --rm \
-  -v "${PUBLIC_HOST}:/repo/examples/walking-skeleton/slides/public" \
+  -v "${PUBLIC_HOST}:/repo/examples/walking-skeleton/public" \
   --entrypoint bash \
   "${IMAGE_TAG}" \
-  -c 'mkdir -p slides/public/casts && pnpm exec deckbake build --execute'
+  -c 'mkdir -p public/deckbake && pnpm exec deckbake build --execute'
 
-if [ ! -s "${PUBLIC_DIR}/casts/hello.cast" ]; then
-  echo "FAIL: ${PUBLIC_DIR}/casts/hello.cast is missing or empty" >&2
+if [ ! -s "${PUBLIC_DIR}/deckbake/hello.cast" ]; then
+  echo "FAIL: ${PUBLIC_DIR}/deckbake/hello.cast is missing or empty" >&2
   exit 1
 fi
-echo "==> OK: $(wc -c < "${PUBLIC_DIR}/casts/hello.cast") bytes recorded"
+echo "==> OK: $(wc -c < "${PUBLIC_DIR}/deckbake/hello.cast") bytes recorded"
 
 if [ "${1:-}" != "slidev" ]; then
   exit 0
@@ -59,11 +59,11 @@ fi
 echo "==> slidev build (extracts dist via docker cp)"
 CONTAINER_NAME="deckbake-verify-slidev-$$"
 docker run --name "${CONTAINER_NAME}" \
-  -v "${PUBLIC_HOST}:/repo/examples/walking-skeleton/slides/public" \
+  -v "${PUBLIC_HOST}:/repo/examples/walking-skeleton/public" \
   --entrypoint bash \
   "${IMAGE_TAG}" \
-  -c 'pnpm exec slidev build slides/slides.md --out /tmp/dist'
+  -c 'pnpm exec slidev build --out /tmp/dist'
 trap 'docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true' EXIT
-rm -rf "${EXAMPLE_DIR}/slides/dist"
-docker cp "${CONTAINER_NAME}:/tmp/dist" "${EXAMPLE_DIR}/slides/dist"
-echo "==> OK: ${EXAMPLE_DIR}/slides/dist/index.html"
+rm -rf "${EXAMPLE_DIR}/dist"
+docker cp "${CONTAINER_NAME}:/tmp/dist" "${EXAMPLE_DIR}/dist"
+echo "==> OK: ${EXAMPLE_DIR}/dist/index.html"

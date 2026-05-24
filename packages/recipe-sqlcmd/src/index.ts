@@ -37,10 +37,13 @@ export interface SqlcmdOptions {
   readonly sqlcmdPath?: string;
 }
 
-const ARTIFACT_DEFAULTS: ArtifactDefaults = { subdir: 'sql', ext: 'json' };
+const ARTIFACT_DEFAULTS: ArtifactDefaults = {
+  subdir: 'deckbake',
+  ext: 'json',
+};
 
 export function sqlcmd(opts: SqlcmdOptions): DeckbakePlugin {
-  const queriesDir = opts.queriesDir ?? 'queries';
+  const queriesDir = opts.queriesDir ?? 'recipes';
   const server = opts.server ?? 'localhost';
   const user = opts.user ?? 'sa';
   const passwordEnv = opts.passwordEnv ?? 'MSSQL_SA_PASSWORD';

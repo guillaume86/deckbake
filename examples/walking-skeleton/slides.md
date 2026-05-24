@@ -18,4 +18,4 @@ recipe:
 
 # Hello, deckbake
 
-<AsciinemaCast src="/casts/hello.cast" />
+<AsciinemaCast src="/deckbake/hello.cast" />

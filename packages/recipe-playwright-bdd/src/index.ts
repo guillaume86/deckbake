@@ -51,7 +51,10 @@ export interface PlaywrightBddOptions {
   readonly command?: readonly string[];
 }
 
-const ARTIFACT_DEFAULTS: ArtifactDefaults = { subdir: 'videos', ext: 'webm' };
+const ARTIFACT_DEFAULTS: ArtifactDefaults = {
+  subdir: 'deckbake',
+  ext: 'webm',
+};
 
 interface ResolvedPair {
   readonly host: string;

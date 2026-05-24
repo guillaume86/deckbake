@@ -155,7 +155,7 @@ describe('recipe-sqlcmd / record', () => {
     const result = await plugin.record!(slideCtx, recipe);
 
     expect(result.artifact).toMatch(
-      /slides[/\\]public[/\\]sql[/\\]db-state\.json$/,
+      /slides[/\\]public[/\\]deckbake[/\\]db-state\.json$/,
     );
     expect(execMock).toHaveBeenCalledTimes(1);
     const args = execMock.mock.calls[0]![0];
@@ -209,11 +209,11 @@ describe('recipe-sqlcmd / record', () => {
 
   it('reads SQL from a file when `file:` is set', async () => {
     const deck = makeDeck();
-    const queriesDir = join(workDir, 'queries');
+    const recipesDir = join(workDir, 'recipes');
     const { mkdir } = await import('node:fs/promises');
-    await mkdir(queriesDir, { recursive: true });
+    await mkdir(recipesDir, { recursive: true });
     await writeFile(
-      join(queriesDir, 'q.sql'),
+      join(recipesDir, 'q.sql'),
       'SELECT 1 AS one\n-- expect: 1\n',
     );
 

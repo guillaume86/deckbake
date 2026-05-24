@@ -80,7 +80,7 @@ hide: true
   it('defaults publicDir and outDir', async () => {
     const path = await writeDeck(`# Solo slide\n`);
     const deck = await parseDeck(path);
-    expect(deck.publicDir).toBe('slides/public');
+    expect(deck.publicDir).toBe('public');
     expect(deck.outDir).toBe('out');
   });
 });

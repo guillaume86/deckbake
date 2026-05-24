@@ -17,10 +17,13 @@ export interface AsciinemaOptions {
   readonly expectTimeoutMs?: number;
 }
 
-const ARTIFACT_DEFAULTS: ArtifactDefaults = { subdir: 'casts', ext: 'cast' };
+const ARTIFACT_DEFAULTS: ArtifactDefaults = {
+  subdir: 'deckbake',
+  ext: 'cast',
+};
 
 export function asciinema(opts: AsciinemaOptions): DeckbakePlugin {
-  const tapesDir = opts.tapesDir ?? 'tapes';
+  const tapesDir = opts.tapesDir ?? 'recipes';
   return {
     name: 'recipe-asciinema',
     kind: 'asciinema',

@@ -66,11 +66,11 @@ describe('recipe-asciinema', () => {
 
   it('validate passes when tape exists', async () => {
     const deck = makeDeck();
-    const tapesDir = join(workDir, 'tapes');
-    await rm(tapesDir, { recursive: true, force: true });
+    const recipesDir = join(workDir, 'recipes');
+    await rm(recipesDir, { recursive: true, force: true });
     const { mkdir } = await import('node:fs/promises');
-    await mkdir(tapesDir, { recursive: true });
-    await writeFile(join(tapesDir, 'hello.sh'), '#!/bin/bash\necho hi\n');
+    await mkdir(recipesDir, { recursive: true });
+    await writeFile(join(recipesDir, 'hello.sh'), '#!/bin/bash\necho hi\n');
 
     const plugin = asciinema({ via: 'local:host' });
     const recipe: Recipe = {

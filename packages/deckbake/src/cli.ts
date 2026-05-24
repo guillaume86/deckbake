@@ -18,7 +18,7 @@ commands:
 build options:
   --execute       actually record artefacts (default: dry-run)
   --keep-up, -k   skip teardown (e.g. 'docker compose down') for debugging
-  --deck <path>   path to slides.md (default: slides/slides.md)
+  --deck <path>   path to slides.md (default: slides.md)
   --config <path> path to deckbake.config.ts (default: deckbake.config.ts)
   -h, --help      show this help
 `;
@@ -54,10 +54,7 @@ async function main(): Promise<number> {
     return 2;
   }
   const config = await loadConfig(configPath);
-  const deckPath = absolutize(
-    cwd,
-    values.deck ?? config.deck ?? 'slides/slides.md',
-  );
+  const deckPath = absolutize(cwd, values.deck ?? config.deck ?? 'slides.md');
   if (!existsSync(deckPath)) {
     process.stderr.write(`deckbake: deck not found at ${deckPath}\n`);
     return 2;

@@ -19,7 +19,7 @@ export async function parseDeck(
 
   const deckDir = dirname(absPath);
   const name = basename(absPath, extname(absPath));
-  const publicDir = opts.publicDir ?? 'slides/public';
+  const publicDir = opts.publicDir ?? 'public';
   const outDir = opts.outDir ?? 'out';
 
   const firstFrontmatter = parsed.slides[0]?.frontmatter ?? {};

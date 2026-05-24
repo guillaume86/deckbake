@@ -20,13 +20,25 @@ const CLI_PATH = join(REPO_ROOT, 'packages', 'deckbake', 'dist', 'cli.js');
 const COMPOSE_FILE = join(EXAMPLE_DIR, 'compose.yaml');
 const PROJECT = 'deckbake-multi-recipe';
 
-const CAST_PATH = join(EXAMPLE_DIR, 'slides', 'public', 'casts', 'hello.cast');
-const SQL_PATH = join(EXAMPLE_DIR, 'slides', 'public', 'sql', 'db-state.json');
+const CAST_PATH = join(
+  EXAMPLE_DIR,
+  'slides',
+  'public',
+  'deckbake',
+  'hello.cast',
+);
+const SQL_PATH = join(
+  EXAMPLE_DIR,
+  'slides',
+  'public',
+  'deckbake',
+  'db-state.json',
+);
 const WEBM_PATH = join(
   EXAMPLE_DIR,
   'slides',
   'public',
-  'videos',
+  'deckbake',
   'landing-page.webm',
 );
 

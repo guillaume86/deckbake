@@ -21,7 +21,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..', '..', '..');
 const EXAMPLE_DIR = join(REPO_ROOT, 'examples', 'walking-skeleton');
 const CLI_PATH = join(REPO_ROOT, 'packages', 'deckbake', 'dist', 'cli.js');
-const TAPE_PATH = join(EXAMPLE_DIR, 'slides', 'tapes', 'hello.sh');
+const TAPE_PATH = join(EXAMPLE_DIR, 'recipes', 'hello.sh');
 
 beforeAll(() => {
   if (!existsSync(CLI_PATH)) {

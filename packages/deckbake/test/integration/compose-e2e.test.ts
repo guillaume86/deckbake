@@ -17,7 +17,7 @@ const REPO_ROOT = resolve(__dirname, '..', '..', '..', '..');
 const EXAMPLE_DIR = join(REPO_ROOT, 'examples', 'walking-skeleton');
 const CLI_PATH = join(REPO_ROOT, 'packages', 'deckbake', 'dist', 'cli.js');
 const COMPOSE_FILE = join(EXAMPLE_DIR, 'compose.yaml');
-const CAST_PATH = join(EXAMPLE_DIR, 'slides', 'public', 'casts', 'hello.cast');
+const CAST_PATH = join(EXAMPLE_DIR, 'public', 'deckbake', 'hello.cast');
 const PROJECT = 'deckbake-walking-skeleton';
 
 const isEnabled = process.env['DECKBAKE_E2E'] === '1';

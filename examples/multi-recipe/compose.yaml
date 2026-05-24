@@ -18,7 +18,7 @@ services:
       retries: 30
       start_period: 15s
 
-  # Static landing page for the playwright recipe.
+  # Static landing page for the playwright recipe to test against.
   web:
     image: nginx:alpine
     volumes:
@@ -29,7 +29,8 @@ services:
       timeout: 3s
       retries: 10
 
-  # Terminal recorder (asciinema + asciinema-automation).
+  # Terminal recorder (asciinema-flavored). The recorder image still ships
+  # with the deck; the recipe handles bind-mounts of recipes/ for tape input.
   recorder:
     build:
       context: ../..
@@ -40,17 +41,7 @@ services:
       - ./recipes:/repo/examples/multi-recipe/recipes:ro
     working_dir: /repo/examples/multi-recipe
 
-  # Playwright runner (BDD + playwright-bdd).
-  playwright:
-    build:
-      context: ./playwright
-      dockerfile: Dockerfile
-    command: ['sleep', 'infinity']
-    depends_on:
-      web:
-        condition: service_healthy
-    volumes:
-      - ./features:/work/features:ro
-      - ./steps:/work/steps:ro
-      - ./.deckbake/playwright-out:/out
-    working_dir: /work
+# NOTE: there is NO `playwright:` service here. @deckbake/recipe-playwright-bdd
+# writes its own service definition into .deckbake/playwright-bdd.compose.yaml
+# at configResolved; driver-compose's `compose-overrides` capability auto-
+# discovers it via .deckbake/*.compose.yaml at buildStart.

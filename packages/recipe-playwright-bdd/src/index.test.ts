@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -23,11 +23,28 @@ let workDir = '';
 
 beforeEach(async () => {
   workDir = await mkdtemp(join(tmpdir(), 'deckbake-pw-'));
-  await mkdir(join(workDir, 'features'), { recursive: true });
-  await mkdir(join(workDir, 'steps'), { recursive: true });
+  await mkdir(join(workDir, 'recipes', 'steps'), { recursive: true });
   await writeFile(
-    join(workDir, 'features', 'demo.feature'),
+    join(workDir, 'recipes', 'demo.feature'),
     '@demo\nFeature: demo\nScenario: x\n  Given y\n',
+  );
+  // Consumer's recipes/steps/package.json — required by the
+  // configResolved hook (stage.ts copies it as the runtime package.json).
+  await writeFile(
+    join(workDir, 'recipes', 'steps', 'package.json'),
+    JSON.stringify(
+      {
+        name: 'test-steps',
+        private: true,
+        dependencies: {
+          '@cucumber/cucumber': '^11.0.0',
+          '@playwright/test': '1.49.0',
+          'playwright-bdd': '^8.5.1',
+        },
+      },
+      null,
+      2,
+    ),
   );
 });
 
@@ -40,7 +57,7 @@ function makeDeck(): Deck {
     name: 'test',
     path: join(workDir, 'slides.md'),
     dir: workDir,
-    publicDir: 'slides/public',
+    publicDir: 'public',
     outDir: 'out',
     slides: [
       {
@@ -58,9 +75,9 @@ function setupRunnerMock(deck: Deck, expectedTag: string) {
   const services = createServiceRegistry();
   const outDir = join(workDir, '.deckbake', 'playwright-out');
 
-  const execMock = vi.fn<ExecMock>(async (_cmd, opts) => {
-    // Simulate the runner: write <tag>.webm + sidecars to OUT_DIR.
-    const tag = opts?.env?.['DECKBAKE_TAG'] ?? expectedTag;
+  const execMock = vi.fn<ExecMock>(async (cmd, _opts) => {
+    // Simulate the runner: tag is positional ($1).
+    const tag = cmd[1] ?? expectedTag;
     await mkdir(outDir, { recursive: true });
     await writeFile(join(outDir, `${tag}.webm`), 'fake-webm-bytes');
     await writeFile(join(outDir, `${tag}.chapters.vtt`), 'WEBVTT\n');
@@ -86,15 +103,24 @@ function setupRunnerMock(deck: Deck, expectedTag: string) {
   return { slideCtx, execMock, outDir };
 }
 
-describe('recipe-playwright-bdd / validate', () => {
+describe('recipe-playwright-bdd / metadata + validate', () => {
   it('declares kind playwright-bdd', () => {
-    expect(playwrightBdd({ via: 'compose:playwright' }).kind).toBe(
-      'playwright-bdd',
-    );
+    expect(playwrightBdd().kind).toBe('playwright-bdd');
+  });
+
+  it('declares compose-overrides capability requirement', () => {
+    expect(playwrightBdd().capabilities?.requires).toEqual([
+      'compose-overrides',
+    ]);
+  });
+
+  it('factory accepts no-arg invocation', () => {
+    expect(() => playwrightBdd()).not.toThrow();
+    expect(() => playwrightBdd({ via: 'compose:browser' })).not.toThrow();
   });
 
   it('requires exactly one of feature/gherkin', () => {
-    const plugin = playwrightBdd({ via: 'compose:playwright' });
+    const plugin = playwrightBdd();
     const deck = makeDeck();
     const ctx = createPipelineContext({
       deck,
@@ -108,27 +134,8 @@ describe('recipe-playwright-bdd / validate', () => {
     expect(issues?.[0]).toMatch(/exactly one of \{feature, gherkin\}/);
   });
 
-  it('rejects DECKBAKE_-prefixed env keys', () => {
-    const plugin = playwrightBdd({ via: 'compose:playwright' });
-    const deck = makeDeck();
-    const ctx = createPipelineContext({
-      deck,
-      services: createServiceRegistry(),
-      logger: createLogger(),
-    });
-    const recipe: Recipe = {
-      kind: 'playwright-bdd',
-      options: {
-        feature: 'demo.feature',
-        env: { DECKBAKE_OUT_DIR: '/oops' },
-      },
-    };
-    const issues = plugin.validate?.(recipe, ctx) ?? [];
-    expect(issues.some((i) => /reserved prefix/.test(i))).toBe(true);
-  });
-
   it('rejects non-string env values', () => {
-    const plugin = playwrightBdd({ via: 'compose:playwright' });
+    const plugin = playwrightBdd();
     const deck = makeDeck();
     const ctx = createPipelineContext({
       deck,
@@ -148,8 +155,27 @@ describe('recipe-playwright-bdd / validate', () => {
     );
   });
 
-  it('flags a missing feature file', () => {
-    const plugin = playwrightBdd({ via: 'compose:playwright' });
+  it('does not reject DECKBAKE_-prefixed env keys (prefix dropped in Phase 10)', () => {
+    const plugin = playwrightBdd();
+    const deck = makeDeck();
+    const ctx = createPipelineContext({
+      deck,
+      services: createServiceRegistry(),
+      logger: createLogger(),
+    });
+    const recipe: Recipe = {
+      kind: 'playwright-bdd',
+      options: {
+        feature: 'demo.feature',
+        env: { DECKBAKE_FUTURE: 'whatever' },
+      },
+    };
+    const issues = plugin.validate?.(recipe, ctx) ?? [];
+    expect(issues.some((i) => /reserved prefix/.test(i))).toBe(false);
+  });
+
+  it('flags a missing feature file in recipes/', () => {
+    const plugin = playwrightBdd();
     const deck = makeDeck();
     const ctx = createPipelineContext({
       deck,
@@ -164,8 +190,8 @@ describe('recipe-playwright-bdd / validate', () => {
     expect(issues[0]).toMatch(/file not found/);
   });
 
-  it('passes when feature + steps exist', () => {
-    const plugin = playwrightBdd({ via: 'compose:playwright' });
+  it('passes when feature exists under recipes/', () => {
+    const plugin = playwrightBdd();
     const deck = makeDeck();
     const ctx = createPipelineContext({
       deck,
@@ -180,31 +206,97 @@ describe('recipe-playwright-bdd / validate', () => {
   });
 });
 
+describe('recipe-playwright-bdd / configResolved', () => {
+  it('stages the runner build context + compose override on execute=true', async () => {
+    const deck = makeDeck();
+    const ctx = createPipelineContext({
+      deck,
+      services: createServiceRegistry(),
+      logger: createLogger(),
+      runOptions: { execute: true, keepUp: false },
+    });
+
+    await playwrightBdd().configResolved?.(ctx);
+
+    const buildCtxDir = join(workDir, '.deckbake', 'playwright-runner');
+    expect(existsSync(join(buildCtxDir, 'Dockerfile'))).toBe(true);
+    expect(existsSync(join(buildCtxDir, 'entrypoint.sh'))).toBe(true);
+    expect(existsSync(join(buildCtxDir, 'playwright.config.ts'))).toBe(true);
+    expect(existsSync(join(buildCtxDir, 'package.json'))).toBe(true);
+
+    const overridePath = join(
+      workDir,
+      '.deckbake',
+      'playwright-bdd.compose.yaml',
+    );
+    expect(existsSync(overridePath)).toBe(true);
+    const yaml = await readFile(overridePath, 'utf8');
+    expect(yaml).toMatch(/services:/);
+    expect(yaml).toMatch(/playwright:/);
+  });
+
+  it('is a no-op in dry-run mode (execute=false)', async () => {
+    const deck = makeDeck();
+    const ctx = createPipelineContext({
+      deck,
+      services: createServiceRegistry(),
+      logger: createLogger(),
+      runOptions: { execute: false, keepUp: false },
+    });
+
+    await playwrightBdd().configResolved?.(ctx);
+
+    expect(existsSync(join(workDir, '.deckbake', 'playwright-runner'))).toBe(
+      false,
+    );
+    expect(
+      existsSync(join(workDir, '.deckbake', 'playwright-bdd.compose.yaml')),
+    ).toBe(false);
+  });
+
+  it('uses the via:-derived service name in the compose override', async () => {
+    const deck = makeDeck();
+    const ctx = createPipelineContext({
+      deck,
+      services: createServiceRegistry(),
+      logger: createLogger(),
+      runOptions: { execute: true, keepUp: false },
+    });
+
+    await playwrightBdd({ via: 'compose:my-browser' }).configResolved?.(ctx);
+
+    const overridePath = join(
+      workDir,
+      '.deckbake',
+      'playwright-bdd.compose.yaml',
+    );
+    const yaml = await readFile(overridePath, 'utf8');
+    expect(yaml).toMatch(/^ {2}my-browser:/m);
+    expect(yaml).not.toMatch(/^ {2}playwright:/m);
+  });
+});
+
 describe('recipe-playwright-bdd / record', () => {
-  it("exec's runner with DECKBAKE_* env and renames the webm", async () => {
+  it("exec's the entrypoint with the tag as a positional arg", async () => {
     const deck = makeDeck();
     const { slideCtx, execMock } = setupRunnerMock(deck, 'demo');
 
-    const plugin = playwrightBdd({ via: 'compose:playwright' });
+    const plugin = playwrightBdd();
     const result = await plugin.record!(slideCtx, {
       kind: 'playwright-bdd',
       options: { feature: 'demo.feature' },
     });
 
     expect(execMock).toHaveBeenCalledTimes(1);
-    const [, opts] = execMock.mock.calls[0]!;
-    expect(opts?.env).toMatchObject({
-      DECKBAKE_TAG: 'demo',
-      DECKBAKE_OUT_DIR: expect.stringContaining('playwright-out'),
-      DECKBAKE_FEATURES_DIR: expect.stringContaining('features'),
-      DECKBAKE_STEPS_DIR: expect.stringContaining('steps'),
-    });
+    const [cmd, opts] = execMock.mock.calls[0]!;
+    expect(cmd).toEqual(['/entrypoint.sh', 'demo']);
+    // No DECKBAKE_* env transport in Phase 10 — env is only for consumer
+    // recipe.env passthrough, which is empty here.
+    expect(opts?.env).toBeUndefined();
 
-    // The runner writes `<tag>.webm` (tag = 'demo' from feature filename);
-    // the plugin copies it to `<slide-slug>.webm` ('landing' from title).
-    // Tag and artifact filename are deliberately decoupled.
+    // Webm copies into <publicDir>/deckbake/<slug>.webm.
     expect(result.artifact).toMatch(
-      /slides[/\\]public[/\\]deckbake[/\\]landing\.webm$/,
+      /(^|[/\\])public[/\\]deckbake[/\\]landing\.webm$/,
     );
     const absArtifact = resolve(process.cwd(), result.artifact);
     expect(existsSync(absArtifact)).toBe(true);
@@ -215,53 +307,42 @@ describe('recipe-playwright-bdd / record', () => {
     await rm(absArtifact.replace(/\.webm$/, '.chapters.vtt'), { force: true });
   });
 
-  it('passes recipe.env: through to the runner verbatim', async () => {
+  it('passes recipe.env: verbatim to ctx.exec — no DECKBAKE_* added', async () => {
     const deck = makeDeck();
     const { slideCtx, execMock } = setupRunnerMock(deck, 'demo');
 
-    const plugin = playwrightBdd({ via: 'compose:playwright' });
-    await plugin.record!(slideCtx, {
+    await playwrightBdd().record!(slideCtx, {
       kind: 'playwright-bdd',
       options: {
         feature: 'demo.feature',
-        env: { TENANT: 'foo', STORAGE_STATE: '/shared/a.json' },
+        env: { TENANT: 'foo', BASE_URL: 'http://web' },
       },
     });
 
     const [, opts] = execMock.mock.calls[0]!;
-    expect(opts?.env?.['TENANT']).toBe('foo');
-    expect(opts?.env?.['STORAGE_STATE']).toBe('/shared/a.json');
-    // Plugin-owned vars are still present.
-    expect(opts?.env?.['DECKBAKE_TAG']).toBe('demo');
+    expect(opts?.env).toEqual({ TENANT: 'foo', BASE_URL: 'http://web' });
 
-    // Clean up artifacts (named by slide slug, not by tag).
-    const absArtifact = resolve(
-      process.cwd(),
-      'slides/public/deckbake/landing.webm',
-    );
+    const absArtifact = resolve(process.cwd(), 'public/deckbake/landing.webm');
     await rm(absArtifact, { force: true });
     await rm(absArtifact.replace(/\.webm$/, '.chapters.vtt'), { force: true });
   });
 
-  it('writes a synth feature for inline gherkin and cleans it up', async () => {
+  it('writes a synth feature for inline gherkin under recipes/.synth/ and cleans it up', async () => {
     const deck = makeDeck();
     const { slideCtx, execMock } = setupRunnerMock(deck, 'synth');
 
-    // Capture the synth file's existence at exec time.
     let synthExistedDuringExec = false;
-    const synthPath = join(workDir, 'features', '.synth', 'synth.feature');
-    execMock.mockImplementationOnce(async (_cmd, opts) => {
+    const synthPath = join(workDir, 'recipes', '.synth', 'synth.feature');
+    execMock.mockImplementationOnce(async (cmd) => {
       synthExistedDuringExec = existsSync(synthPath);
-      const tag = opts?.env?.['DECKBAKE_TAG'] ?? 'synth';
-      const { mkdir } = await import('node:fs/promises');
+      const tag = cmd[1] ?? 'synth';
       const outDir = join(workDir, '.deckbake', 'playwright-out');
       await mkdir(outDir, { recursive: true });
       await writeFile(join(outDir, `${tag}.webm`), 'fake');
       return { stdout: '', stderr: '', exitCode: 0 };
     });
 
-    const plugin = playwrightBdd({ via: 'compose:playwright' });
-    await plugin.record!(slideCtx, {
+    await playwrightBdd().record!(slideCtx, {
       kind: 'playwright-bdd',
       options: {
         gherkin: 'Feature: x\nScenario: y\n  Given z',
@@ -272,11 +353,7 @@ describe('recipe-playwright-bdd / record', () => {
     expect(synthExistedDuringExec).toBe(true);
     expect(existsSync(synthPath)).toBe(false);
 
-    // Artifact lands under the slide slug 'landing', regardless of tag.
-    const absArtifact = resolve(
-      process.cwd(),
-      'slides/public/deckbake/landing.webm',
-    );
+    const absArtifact = resolve(process.cwd(), 'public/deckbake/landing.webm');
     await rm(absArtifact, { force: true });
   });
 
@@ -298,43 +375,11 @@ describe('recipe-playwright-bdd / record', () => {
       deck.slides[0]!,
     );
 
-    const plugin = playwrightBdd({ via: 'compose:playwright' });
     await expect(
-      plugin.record!(slideCtx, {
+      playwrightBdd().record!(slideCtx, {
         kind: 'playwright-bdd',
         options: { feature: 'demo.feature' },
       }),
     ).rejects.toThrow(/runner produced no demo\.webm/);
-  });
-
-  it('honours {host, container} pairs for outDir/featuresDir/stepsDir', async () => {
-    const deck = makeDeck();
-    const { slideCtx, execMock } = setupRunnerMock(deck, 'demo');
-
-    const plugin = playwrightBdd({
-      via: 'compose:playwright',
-      featuresDir: { host: 'features', container: '/work/features' },
-      stepsDir: { host: 'steps', container: '/work/steps' },
-      outDir: {
-        host: '.deckbake/playwright-out',
-        container: '/out',
-      },
-    });
-    await plugin.record!(slideCtx, {
-      kind: 'playwright-bdd',
-      options: { feature: 'demo.feature' },
-    });
-
-    const [, opts] = execMock.mock.calls[0]!;
-    expect(opts?.env?.['DECKBAKE_OUT_DIR']).toBe('/out');
-    expect(opts?.env?.['DECKBAKE_FEATURES_DIR']).toBe('/work/features');
-    expect(opts?.env?.['DECKBAKE_STEPS_DIR']).toBe('/work/steps');
-
-    const absArtifact = resolve(
-      process.cwd(),
-      'slides/public/deckbake/landing.webm',
-    );
-    await rm(absArtifact, { force: true });
-    await rm(absArtifact.replace(/\.webm$/, '.chapters.vtt'), { force: true });
   });
 });

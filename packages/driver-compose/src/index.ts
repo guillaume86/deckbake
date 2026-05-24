@@ -1,4 +1,5 @@
-import { resolve } from 'node:path';
+import { existsSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { type DeckbakePlugin, ExecError, type ExecFn } from '@deckbake/core';
 import { defaultProjectName } from './project.js';
 import { runSpawn } from './spawn.js';
@@ -37,7 +38,9 @@ const STATE_KEY = 'driver-compose:state';
 export function compose(opts: ComposeOptions): DeckbakePlugin {
   return {
     name: 'driver-compose',
-    capabilities: { provides: ['exec', 'interactive-shell'] },
+    capabilities: {
+      provides: ['exec', 'interactive-shell', 'compose-overrides'],
+    },
     async buildStart(ctx) {
       // Dry-run short-circuit: nothing to spin up if record() won't run.
       // Keeps `deckbake build` (no --execute) Docker-free for fast author
@@ -48,7 +51,20 @@ export function compose(opts: ComposeOptions): DeckbakePlugin {
       }
       const project = opts.project ?? defaultProjectName(ctx.deck.dir);
       const composeFile = resolve(ctx.deck.dir, opts.file);
-      const baseArgs = ['compose', '-p', project, '-f', composeFile];
+      const overrides = discoverOverrides(ctx.deck.dir);
+      const baseArgs = [
+        'compose',
+        '-p',
+        project,
+        '-f',
+        composeFile,
+        ...overrides.flatMap((p) => ['-f', p]),
+      ];
+      if (overrides.length > 0) {
+        ctx.logger.step(
+          `compose: discovered ${overrides.length} override(s) under .deckbake/`,
+        );
+      }
 
       const upArgs = [...baseArgs, 'up', '-d', '--wait'];
       if (opts.build) upArgs.push('--build');
@@ -146,6 +162,20 @@ function resolveMounts(
 function normalizePath(p: string): string {
   const forward = p.replaceAll('\\', '/').replace(/\/+$/, '');
   return process.platform === 'win32' ? forward.toLowerCase() : forward;
+}
+
+// Compose-overrides capability: any recipe plugin can drop a
+// `<name>.compose.yaml` file under `<deck.dir>/.deckbake/` and we pick
+// it up automatically as an additional `-f` to `docker compose`. Order
+// is alphabetical for determinism; consumer's main compose.yaml is
+// always first so override semantics flow consumer → recipes.
+function discoverOverrides(deckDir: string): readonly string[] {
+  const dotDeckbake = join(deckDir, '.deckbake');
+  if (!existsSync(dotDeckbake)) return [];
+  return readdirSync(dotDeckbake)
+    .filter((f) => f.endsWith('.compose.yaml'))
+    .sort()
+    .map((f) => join(dotDeckbake, f));
 }
 
 function rewriteArg(arg: string, mounts: readonly ResolvedMount[]): string {

@@ -648,54 +648,151 @@ inversion).
 
 ## Phase 10 — `recipe-playwright-bdd` proper redesign
 
-**Status**: not started. Intentionally deferred until after the
-mpleo-demos migration validates the recipe's contract end-to-end.
+**Status**: shipped (branch `phase-10-playwright-bdd-redesign`,
+commits `6d8e3f0`..`732e43b`). Gated multi-recipe e2e
+(`DECKBAKE_E2E=1 pnpm test:e2e:multi`) green.
 
 **Goal**: a properly delimited `@deckbake/recipe-playwright-bdd` whose
 plugin / consumer / driver boundaries are clearly drawn — what the
 recipe owns, what the consumer brings, what the driver provides.
 
-**Open design questions**:
-- **Path mapping.** Keep `PathPair` (recipe-owned) or push to a new
-  driver capability so the recipe just emits host paths?
-- **Runner image.** Does the recipe ship a base Dockerfile / image
-  fragment that consumers extend (`FROM
-  ghcr.io/deckbake/playwright-runner:N`), or stay fully
-  consumer-supplied?
-- **BDD step library hosting.** Does `deckbake add playwright-bdd`
-  scaffold a `recipes/steps/` folder with a starter step? Or is that
-  consumer-config?
-- **Path defaults.** Should `features:` merge into `recipes/` with the
-  `.feature` extension (like other recipe inputs)? Where do `.ts`
-  step files live then?
-- **Capability declarations.** Is `["exec"]` honest, or are we hiding
-  complexity (e.g. a `bind-mount-translation` capability) that the
-  model should name?
-- **Reserved env prefix.** Does the `DECKBAKE_*` convention scale to
-  multiple recipes, or do we collide?
+**Locked answers to the original open design questions**:
 
-**Forcing function**: USECASES.md describes the canonical first
-consumer's playwright setup. Before locking any design here, diff a
-draft against mpleo-demos's actual `playwright/` package + compose
-service. If the abstraction makes their setup *worse* or requires them
-to fight it, the abstraction is wrong.
+- **Path mapping → `PathPair` dies.** Container paths are fixed by
+  image convention (`/work/features`, `/work/steps`, `/out`); host
+  paths are fixed by deckbake convention (`recipes/`, `recipes/steps/`,
+  `.deckbake/playwright-out/`). No host/container bookkeeping in the
+  recipe API.
+- **Runner image → recipe-owned, bundled inside the npm package.**
+  The recipe ships a Dockerfile + entrypoint inside its npm package
+  (`packages/recipe-playwright-bdd/image/`). Publishing to a registry
+  (`ghcr.io/deckbake/playwright-runner:N`) is a future release-engineering
+  step; the recipe is functional without it because the bundled
+  Dockerfile is the build context.
+- **BDD step library hosting → `recipes/steps/` is a workspace npm
+  project.** Consumer authors `recipes/steps/package.json` listing
+  step-impl deps (`playwright-bdd`, `@playwright/test`,
+  `@cucumber/cucumber`, plus their extras like `mouse-helper`). The
+  recipe's generated Dockerfile `COPY`s that package.json + runs
+  `npm install` inside the container, so Linux-native node_modules
+  are built per build. **Never bind-mounts consumer node_modules.**
+  Referencing a published step package is just a dep in
+  `recipes/steps/package.json` + `import` in a step file — symmetric
+  with in-project steps.
+- **Path defaults → unified convention, no recipe path options.**
+  Features: `recipes/*.feature` (host) → `/work/features` (container).
+  Steps: `recipes/steps/*.ts` (host) → `/work/steps` (container).
+  Output: `.deckbake/playwright-out/` (host) → `/out` (container).
+  All baked in; no `featuresDir` / `stepsDir` / `outDir` recipe
+  options needed (advanced overrides via factory only).
+- **Capability declarations → vocabulary expands to three.** Adds
+  `compose-overrides` to `exec` + `interactive-shell`. Driver-compose
+  declares `provides: ["exec", "interactive-shell", "compose-overrides"]`;
+  recipe declares `requires.capabilities: ["compose-overrides"]`
+  (transitively implies `exec`). Recipe is honestly compose-only;
+  driver-local consumers fail validation with a clear message.
+- **Reserved env prefix → drops entirely for this recipe.** Tag
+  transport switches to positional arg: recipe execs
+  `<entrypoint> <tag>`. No `DECKBAKE_TAG` env var. Consumer's `env:`
+  block on the recipe (Phase 3 generic seam) is unchanged — verbatim
+  passthrough for app-specific config like base URLs.
+
+**Build flow** (consumer never sees a Dockerfile):
+
+1. Recipe's `configResolved` writes
+   `.deckbake/playwright-bdd.compose.yaml` (compose override) + a
+   `.deckbake/playwright-runner/` build context. The compose override
+   declares a `playwright` service with `build: { context:
+   .deckbake/playwright-runner }` and the standard volume mounts.
+2. Driver-compose's `buildStart` globs `.deckbake/*.compose.yaml` —
+   new auto-discovery convention — and includes every match via
+   `-f`. Runs `docker compose up -d --build` once. Compose's native
+   build cache covers re-runs.
+3. Recipe's `record()` execs
+   `docker compose exec playwright /entrypoint.sh <tag>`. Output webm
+   lands in the bind-mounted `/out` → `.deckbake/playwright-out/`,
+   then the recipe copies it to the artifact path.
+
+**Recipe API surface**:
+
+```ts
+// Factory — all optional with sensible defaults.
+playwrightBdd({
+  via: 'compose:playwright',                 // default
+  image: '@deckbake/recipe-playwright-bdd',  // default (bundled);
+                                             // override for ghcr.io once published
+  outDir: '.deckbake/playwright-out',        // default
+})
+```
+
+```yaml
+# Slide frontmatter — feature OR gherkin, exactly one.
+recipe:
+  playwright-bdd:
+    feature: cost-centers.feature
+    tag: cost-centers                # optional; derived from filename
+    artifact: cost-centers.webm      # optional; plugin convention
+    env:                             # optional; passed verbatim to runner
+      MPLEO_BASE_URL: http://web
+```
+
+**Consumer pattern recommendation** (documented, not enforced):
+encode tenant routing as a Gherkin step (`Given I am in tenant "X"`),
+not in the recipe's `env:` block. Cleaner narrative + per-scenario
+flexibility.
+
+**What `deckbake add playwright-bdd` scaffolds**:
+- Installs `@deckbake/recipe-playwright-bdd` + recursive install of
+  `@deckbake/driver-compose`.
+- Appends to `slides.md` `addons:`.
+- Creates `deckbake.config.ts` if absent — bootstrapped with
+  `compose()` + `playwrightBdd()` entries.
+- Creates `compose.yaml` if absent — **without** a playwright service
+  (the recipe writes that service via auto-discovered override).
+- Scaffolds `recipes/steps/package.json` (devDeps: playwright-bdd,
+  @playwright/test, @cucumber/cucumber).
+- Scaffolds `recipes/steps/landing.steps.ts` (sample) +
+  `recipes/landing.feature` (sample feature).
+- Adds `recipes/steps` to `pnpm-workspace.yaml` (if pnpm detected).
+- Appends `.deckbake/` to `.gitignore`.
+- Appends example slide.
 
 **Done when**:
-- Open design questions have answers documented in BUILD-MODEL.md or
-  a sibling doc.
-- `recipe-playwright-bdd` is updated to match. Capability declarations
-  revisited if needed.
-- If a runner image lands, it ships with documented extension points
-  and consumer migration notes.
-- mpleo-demos's playwright slides migrate to the new shape.
+- Locked decisions reflected in BUILD-MODEL.md, UX.md, AUDIT.md.
+- `core` validates the new `compose-overrides` capability.
+- `driver-compose` globs `.deckbake/*.compose.yaml` and declares
+  `provides` includes `compose-overrides`.
+- `recipe-playwright-bdd` restructured: PathPair removed; bundled
+  Dockerfile + entrypoint under `image/`; writes override at
+  `configResolved`; execs via compose at `record()`; unit tests cover
+  the generator + the exec flow.
+- CLI `add playwright-bdd` implements the scaffold flow above.
+- `examples/multi-recipe/` migrates: `playwright/` subdir deleted;
+  `features/` flattened into `recipes/`; `steps/` becomes the workspace
+  npm project `recipes/steps/`; `compose.yaml` loses its playwright
+  service.
+- Gated e2e (`DECKBAKE_E2E=1`) green end-to-end.
+- Local merge to `main`.
+
+**Forcing function** (per the original Phase 10 note): the diff against
+mpleo-demos's `docker/playwright/` + `browser/` shows the new shape
+collapses their setup — `browser/{package.json, playwright.config.ts,
+lib/, steps/}` + `docker/playwright/{Dockerfile, entrypoint.sh}` →
+`recipes/{*.feature, steps/{package.json, lib/, *.ts}}`. No
+Dockerfile, no second package.json. The abstraction makes their setup
+simpler, not worse — passes the test.
 
 **Notes**:
-- This phase is the "wait for the second consumer" moment for the
-  playwright recipe specifically. The old Phase 4 ("Plugin/consumer
-  boundary cleanup") concerns about Dockerfile / compose leaks live
-  here — most leaks evaporated when Phase 7 ported asciinema-automation
-  to Node; what's left is playwright-specific.
-- If a real second playwright consumer hasn't surfaced by the time
-  this phase opens, defer it further. The provisional shape from
-  Phase 4 + the `configHint` from Phase 6 is good enough for one
-  consumer.
+- Phase 10 ships the design + first-party implementation. mpleo-demos
+  migration (Phase 9) consumes it; Phase 9 may surface refinements.
+- The published image (`ghcr.io/deckbake/playwright-runner:N`) is a
+  *future optimization*. Today the recipe ships the Dockerfile source
+  inside the npm package and docker builds it locally. When CI
+  publishing lands, the bundled Dockerfile's `FROM` line gets pinned
+  to the published image and the build collapses to just installing
+  consumer extras — same recipe, faster cold builds.
+- The recipe becoming compose-only is an intentional trade. Heavy
+  browser stacks belong in containers. If a real demand for a
+  local-only browser-recording recipe surfaces, it lands as a
+  *different* recipe (e.g. `recipe-playwright-local`) rather than
+  bending this one.

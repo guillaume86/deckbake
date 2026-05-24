@@ -21,7 +21,8 @@
   },
   "files": [
     "dist",
-    "components"
+    "components",
+    "image"
   ],
   "slidev": {
     "slidevVersion": "^52.0.0"
@@ -29,13 +30,13 @@
   "deckbake": {
     "kind": "playwright-bdd",
     "factory": "default",
-    "autoWire": false,
+    "autoWire": true,
     "requires": {
       "capabilities": [
-        "exec"
+        "compose-overrides"
       ]
     },
-    "configHint": "playwrightBdd({ via: 'compose:playwright', featuresDir: { host: './recipes', container: '/recipes' } })"
+    "configHint": "playwrightBdd({ via: 'compose:playwright' })"
   },
   "scripts": {
     "build": "tsc -b",

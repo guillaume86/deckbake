@@ -169,8 +169,24 @@ export interface BuildSummary {
   readonly perKind: Readonly<Record<string, { count: number; ms: number }>>;
 }
 
+// Capability declarations bind drivers and recipes. Drivers `provides` a
+// set of named capabilities (e.g. 'exec', 'interactive-shell'); recipes
+// `requires` the capabilities they need. The runtime checks at the
+// configResolved boundary that every requirement is satisfied.
+//
+// The capability vocabulary is intentionally small (today: 'exec' and
+// 'interactive-shell'). New strings emerge only when a real recipe needs
+// one.
+export interface CapabilityDeclaration {
+  readonly provides?: readonly string[];
+  readonly requires?: readonly string[];
+}
+
 export interface DeckbakePlugin {
   readonly name: string;
+
+  // -- capability declaration (validated at configResolved) ------------------
+  readonly capabilities?: CapabilityDeclaration;
 
   // -- recipe-plugin members ------------------------------------------------
   readonly kind?: string;

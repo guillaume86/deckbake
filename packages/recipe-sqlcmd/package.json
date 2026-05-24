@@ -24,6 +24,17 @@
   "slidev": {
     "slidevVersion": "^52.0.0"
   },
+  "deckbake": {
+    "kind": "sqlcmd",
+    "factory": "default",
+    "autoWire": false,
+    "requires": {
+      "capabilities": [
+        "exec"
+      ]
+    },
+    "configHint": "sqlcmd({ via: 'compose:mssql' })"
+  },
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -b",

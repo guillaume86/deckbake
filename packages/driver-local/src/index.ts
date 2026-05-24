@@ -10,11 +10,17 @@ import {
 export function local(): DeckbakePlugin {
   return {
     name: 'driver-local',
+    capabilities: { provides: ['exec', 'interactive-shell'] },
     buildStart(ctx) {
       ctx.services.set('local:host', {
         driver: 'local',
         name: 'host',
         exec: spawnHost,
+        // Empty prefix = recipe spawns the shell directly on the host.
+        // This is the local-side fulfilment of the 'interactive-shell'
+        // capability — driver-compose returns a docker-exec prefix; we
+        // return nothing because we ARE the host.
+        interactiveShellPrefix: [],
       });
     },
   };

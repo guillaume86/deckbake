@@ -50,6 +50,7 @@ export function sqlcmd(opts: SqlcmdOptions): DeckbakePlugin {
   return {
     name: 'recipe-sqlcmd',
     kind: 'sqlcmd',
+    capabilities: { requires: ['exec'] },
     validate(recipe, ctx) {
       const inline = recipe.options['inline'];
       const file = recipe.options['file'];

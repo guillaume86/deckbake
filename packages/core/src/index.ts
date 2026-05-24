@@ -15,3 +15,4 @@ export {
 } from './runtime.js';
 export { createServiceRegistry } from './services.js';
 export * from './types.js';
+export { validateCapabilities } from './validate-capabilities.js';

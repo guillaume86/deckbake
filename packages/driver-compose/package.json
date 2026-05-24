@@ -15,6 +15,19 @@
   "files": [
     "dist"
   ],
+  "keywords": [
+    "deckbake-plugin"
+  ],
+  "deckbake": {
+    "kind": null,
+    "factory": "default",
+    "autoWire": false,
+    "provides": [
+      "exec",
+      "interactive-shell"
+    ],
+    "configHint": "compose({ file: 'compose.yaml', services: ['<service-name>'] })"
+  },
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -b",

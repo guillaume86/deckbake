@@ -24,6 +24,17 @@
   "slidev": {
     "slidevVersion": "^52.0.0"
   },
+  "deckbake": {
+    "kind": "asciinema",
+    "factory": "default",
+    "autoWire": true,
+    "requires": {
+      "capabilities": [
+        "exec",
+        "interactive-shell"
+      ]
+    }
+  },
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -b",

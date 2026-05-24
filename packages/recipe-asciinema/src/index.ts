@@ -24,6 +24,7 @@ export function asciinema(opts: AsciinemaOptions): DeckbakePlugin {
   return {
     name: 'recipe-asciinema',
     kind: 'asciinema',
+    capabilities: { requires: ['exec', 'interactive-shell'] },
     validate(recipe, ctx) {
       const tape = recipe.options['tape'];
       if (typeof tape !== 'string' || tape.length === 0) {

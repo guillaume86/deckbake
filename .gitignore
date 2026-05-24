@@ -17,3 +17,4 @@ examples/*/public/deckbake/
 # Synth-tape / synth-feature scratch space (recipes write inline content
 # here at build time).
 examples/*/.deckbake/
+.claude/scheduled_tasks.lock

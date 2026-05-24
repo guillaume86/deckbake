@@ -606,23 +606,28 @@ migrate to the project-root model from [UX.md](UX.md).
 
 ## Phase 9 — Mpleo-demos migration
 
-**Status**: deckbake-side complete. Migration shipped in the
-mpleo-demos sibling repo (17+ commits on its new orphan `main`;
-`legacy/main` preserved). The recipe contract no longer has any gaps
-against the canonical consumer's needs; what remains is a consumer-side
-step-impl quirk in mpleo-demos's playwright steps (a page-context
-lifecycle issue where `signIn()`'s `page.goto("/login")` resolves
-against an empty base URL because the per-scenario hooks open a fresh
-page after the tenant step has run). That's mpleo-side cleanup, not a
-deckbake contract gap.
+**Status**: deckbake-side complete; mpleo-side end-to-end pending the
+final green run with the real `MPLEO_SA_PASSWORD`. Migration shipped
+in the mpleo-demos sibling repo (18 commits on its new orphan `main`;
+`legacy/main` preserved). The recipe contract has no remaining gaps
+against the canonical consumer's needs, and the two consumer-side
+bugs surfaced during iteration are both fixed:
+- the relative-URL gotos in `MpleoApp` now resolve against the
+  page's tenant origin (mpleo-demos commit `ddff179`)
+- env vars like `MPLEO_SA_PASSWORD` are forwarded plugin-side
+  (deckbake `05b6e7b` + mpleo-demos `3a4f74c`)
 
-End-to-end status against the migrated stack (with all three host env
-vars set):
+With a placeholder password, slides 4 + 6's playwright recipes now
+run for ~2m 10s each (the playwright default test timeout) instead of
+~5s — confirming they navigate, fill the login form, and time out at
+`waitForURL(/CockpitId=/)` because the credentials are wrong. A run
+with the real password is expected to take 4 slides green-cascade
+through slides 5, 7, 9, and finalize **8/8 recipes green**.
+
+End-to-end status with placeholder password (most recent run):
 - asciinema 2/2 green
-- sqlcmd 1/4 green standalone; 3/4 downstream-blocked on the
-  playwright recipes
-- playwright-bdd 0/2 — gets through the env passthrough, fails inside
-  the migrated `MpleoApp.signIn` step impl
+- sqlcmd 1/4 green standalone; 3/4 still downstream-blocked
+- playwright-bdd 0/2 — credential timeout, not a code defect
 
 Iteration surfaced three deckbake-side fixes that shipped on `main`:
 - `feat(cli): skip install when package is already resolvable`
@@ -827,3 +832,58 @@ simpler, not worse — passes the test.
   local-only browser-recording recipe surfaces, it lands as a
   *different* recipe (e.g. `recipe-playwright-local`) rather than
   bending this one.
+
+## Phase 11 — CLI output UX overhaul
+
+**Status**: shipped (branch `main`, commits `bd1a38a` Phase 1 →
+`350a781` Phase 2 → `e900e19` Phase 3 → `60322f9` Phase 4).
+
+**Goal**: every command's output goes from flat monochrome `[deckbake]`
+/ `==>` lines to a sectioned, glyphed, TTY-aware UI. The big-ticket
+fix is the build command's per-recipe row — previously a 5-10 minute
+silent stretch between buildStart and the timing summary, now a live
+`[x/y] ⠹ <label> [<kind>] <elapsed>` spinner with a transient sub-row
+streaming what's running inside the recipe.
+
+**Done when** (all green on the workspace's 193-test suite):
+- A shared `Logger` interface in `@deckbake/core` exposes `step` /
+  `info` / `success` / `notice` / `warn` / `error` / `section` /
+  `startTask` (returning a `TaskHandle` with `update` / `detail` /
+  `succeed` / `fail`).
+- The interface is TTY-aware: TTY mode runs an in-place Braille spinner
+  + ANSI colour glyphs (✓/✗/⚠/›); non-TTY mode falls back to one line
+  per discrete event for CI grep-ability.
+- The four scaffold commands (`init` / `add` / `remove` /
+  `scaffold-playwright-bdd`) all flow through the shared logger, drop
+  their private `log(opts, msg)` helpers, and use `section()` headers
+  + `success` / `notice` sub-lines instead of flat `==>` prefixes.
+- `deckbake build` opens a `startTask` per recipe with
+  `{index, total, kind}`, succeeds/fails it inline, and finalises with
+  a slimmed-down `─── Summary ───` block (per-kind rollup + total,
+  with `(✗ N failed)` annotations).
+- `driver-compose` wraps `compose up --wait` and `compose down` in
+  their own `startTask`s. The up-task's sub-row streams `Container
+  <name> Healthy` events parsed from compose's own stderr.
+- Recipes can surface in-recipe progress via `ctx.task?.detail(...)`:
+  - `recipe-asciinema` forwards each parsed tape `Instruction` (typed
+    commands → `› <text>`, expects → `· expect /<pattern>/`).
+  - `recipe-playwright-bdd` line-buffers the runner's stdout (via the
+    new `ExecOptions.onStdout` callback) and forwards `Running N test`
+    / scenario markers / gherkin step prefixes.
+- `--silent` on every command emits zero stdout/stderr. No new test
+  snapshots constrain the format; rough shape covered by 20+ new
+  cases in `logger.test.ts`.
+
+**Notes**:
+- Hand-rolled ANSI helpers; no `picocolors` / `ora` / `chalk` /
+  `listr` deps added. The spinner is ~30 LoC; colourisers are ~10.
+- `PipelineContext.task?: TaskHandle` is the new plugin entrypoint
+  for sub-progress. Recipe authors should treat `ctx.task` as
+  optional — it's only set inside `record()`, not during
+  `configResolved` / `buildStart` / `recipeStart`.
+- `RunOptions.failFast: boolean` was added on a parallel branch
+  during this phase (not by this work). Propagated through
+  `DEFAULT_RUN_OPTIONS` and the workspace test fixtures.
+- Smoke target: `examples/multi-recipe` — bakes the same code paths
+  as mpleo-demos (asciinema + sqlcmd + playwright-bdd + compose
+  driver + compose-overrides discovery) in ~1-2 min on cached images.

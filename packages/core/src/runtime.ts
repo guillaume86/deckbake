@@ -24,12 +24,24 @@ export interface Timing {
   readonly label: string;
   readonly kind?: string;
   readonly ms: number;
-  readonly ok: boolean;
+  // 'ok'      — recipe ran (or was dry-run / had no record fn) and
+  //             didn't fail.
+  // 'failed'  — record() threw, validate() returned issues, or no
+  //             plugin registered for the kind.
+  // 'skipped' — `--fail-fast` aborted the run before this recipe
+  //             would have been attempted.
+  readonly status: 'ok' | 'failed' | 'skipped';
 }
 
 export interface RunBuildOptions {
   readonly execute: boolean;
   readonly keepUp?: boolean;
+  // Stop the recipe loop on the first failure (validation issues,
+  // missing plugin, or thrown record()). Subsequent recipe slides land
+  // in the timing summary as 'skipped'. buildEnd + printTimingSummary
+  // still run from the outer finally so docker compose down etc.
+  // happen normally.
+  readonly failFast?: boolean;
   readonly logger?: Logger;
 }
 
@@ -63,7 +75,7 @@ export async function runBuild(
     runOptions: {
       execute: opts.execute,
       keepUp: opts.keepUp ?? false,
-      failFast: false,
+      failFast: opts.failFast ?? false,
     },
   });
   const plugins = [...config.plugins];
@@ -95,21 +107,35 @@ export async function runBuild(
       logger.section(`${mode} — ${total} recipe(s), ${kinds.size} kind(s)`);
     }
 
+    const failFast = opts.failFast ?? false;
+    let aborted = false;
     let index = 0;
     for (const slide of deck.slides) {
       if (slide.hidden || !slide.recipe) continue;
       const recipe = slide.recipe;
       index += 1;
       const label = `slide ${slide.index + 1} "${slide.title}"`;
+
+      // Earlier slide failed and --fail-fast is on: don't run, just
+      // record the slide as 'skipped' so the summary tells the full
+      // story (and tests can assert it).
+      if (aborted) {
+        skipped += 1;
+        timings.push({ label, kind: recipe.kind, ms: 0, status: 'skipped' });
+        bumpKind(perKind, recipe.kind, 0, 'skipped');
+        continue;
+      }
+
       const plugin = kindMap.get(recipe.kind);
 
       if (!plugin) {
         const msg = `${label}: no plugin registered for kind '${recipe.kind}'`;
         issues.push(msg);
         logger.error(msg);
-        skipped += 1;
-        timings.push({ label, kind: recipe.kind, ms: 0, ok: false });
-        bumpKind(perKind, recipe.kind, 0, false);
+        failed += 1;
+        timings.push({ label, kind: recipe.kind, ms: 0, status: 'failed' });
+        bumpKind(perKind, recipe.kind, 0, 'failed');
+        if (failFast) aborted = true;
         continue;
       }
 
@@ -126,14 +152,14 @@ export async function runBuild(
       const slideIssues = plugin.validate?.(recipe, slideCtx) ?? [];
       const recipeStart = Date.now();
       let result: RecipeResult | Error | null = null;
-      let ok = true;
+      let status: 'ok' | 'failed' = 'ok';
 
       if (slideIssues.length > 0) {
         for (const issue of slideIssues) {
           issues.push(`${label}: ${issue}`);
         }
-        skipped += 1;
-        ok = false;
+        failed += 1;
+        status = 'failed';
         result = new Error(`validation failed: ${slideIssues.join('; ')}`);
         task.fail(undefined, result);
       } else if (!opts.execute) {
@@ -153,7 +179,7 @@ export async function runBuild(
         } catch (err) {
           result = err instanceof Error ? err : new Error(String(err));
           failed += 1;
-          ok = false;
+          status = 'failed';
           task.fail(undefined, result);
         }
       } else {
@@ -162,12 +188,14 @@ export async function runBuild(
       }
 
       const ms = Date.now() - recipeStart;
-      timings.push({ label, kind: recipe.kind, ms, ok });
-      bumpKind(perKind, recipe.kind, ms, ok);
+      timings.push({ label, kind: recipe.kind, ms, status });
+      bumpKind(perKind, recipe.kind, ms, status);
 
       if (result) {
         await runRecipeEndHook(plugins, slideCtx, recipe, result);
       }
+
+      if (failFast && status === 'failed') aborted = true;
     }
   } finally {
     const totalMs = Date.now() - start;
@@ -262,12 +290,18 @@ function bumpKind(
   perKind: Map<string, KindStats>,
   kind: string,
   ms: number,
-  ok: boolean,
+  status: 'ok' | 'failed' | 'skipped',
 ): void {
-  const bucket = perKind.get(kind) ?? { count: 0, ms: 0, failed: 0 };
+  const bucket = perKind.get(kind) ?? {
+    count: 0,
+    ms: 0,
+    failed: 0,
+    skipped: 0,
+  };
   bucket.count += 1;
   bucket.ms += ms;
-  if (!ok) bucket.failed += 1;
+  if (status === 'failed') bucket.failed += 1;
+  if (status === 'skipped') bucket.skipped += 1;
   perKind.set(kind, bucket);
 }
 
@@ -275,6 +309,7 @@ interface KindStats {
   count: number;
   ms: number;
   failed: number;
+  skipped: number;
 }
 
 function printTimingSummary(
@@ -290,18 +325,25 @@ function printTimingSummary(
   logger.section('Summary');
   let totalCount = 0;
   let totalFailed = 0;
+  let totalSkipped = 0;
   for (const [kind, bucket] of perKind) {
     totalCount += bucket.count;
     totalFailed += bucket.failed;
-    const failedTag = bucket.failed > 0 ? `  (✗ ${bucket.failed} failed)` : '';
+    totalSkipped += bucket.skipped;
     logger.info(
-      `  ${kind.padEnd(16)}${String(bucket.count).padStart(2)} recipe(s)  ${formatMs(bucket.ms).padStart(8)}${failedTag}`,
+      `  ${kind.padEnd(16)}${String(bucket.count).padStart(2)} recipe(s)  ${formatMs(bucket.ms).padStart(8)}${tagFor(bucket.failed, bucket.skipped)}`,
     );
   }
-  const totalFailTag = totalFailed > 0 ? `  (✗ ${totalFailed} failed)` : '';
   logger.info(
-    `  ${'total'.padEnd(16)}${String(totalCount).padStart(2)} recipe(s)  ${formatMs(totalMs).padStart(8)}${totalFailTag}`,
+    `  ${'total'.padEnd(16)}${String(totalCount).padStart(2)} recipe(s)  ${formatMs(totalMs).padStart(8)}${tagFor(totalFailed, totalSkipped)}`,
   );
+}
+
+function tagFor(failed: number, skipped: number): string {
+  const parts: string[] = [];
+  if (failed > 0) parts.push(`✗ ${failed} failed`);
+  if (skipped > 0) parts.push(`↷ ${skipped} skipped (--fail-fast)`);
+  return parts.length > 0 ? `  (${parts.join(', ')})` : '';
 }
 
 function formatMs(ms: number): string {

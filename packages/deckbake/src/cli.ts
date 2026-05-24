@@ -28,6 +28,8 @@ commands:
 build options:
   --execute           actually record artefacts (default: dry-run)
   --keep-up, -k       skip teardown (e.g. 'docker compose down') for debugging
+  --fail-fast         stop at the first recipe failure (default: keep going,
+                      report every failure in the summary)
   --deck <path>       path to slides.md (default: slides.md)
   --config <path>     path to deckbake.config.ts (optional; addons-only when absent)
 
@@ -44,6 +46,7 @@ async function main(): Promise<number> {
     options: {
       execute: { type: 'boolean', default: false },
       'keep-up': { type: 'boolean', short: 'k', default: false },
+      'fail-fast': { type: 'boolean', default: false },
       deck: { type: 'string' },
       config: { type: 'string' },
       example: { type: 'boolean', default: true },
@@ -81,6 +84,7 @@ async function runBuildCommand(
   values: {
     execute?: boolean;
     'keep-up'?: boolean;
+    'fail-fast'?: boolean;
     config?: string | undefined;
   },
 ): Promise<number> {
@@ -136,6 +140,7 @@ async function runBuildCommand(
   const result = await runBuild(finalConfig, deckPath, {
     execute: Boolean(values.execute),
     keepUp: Boolean(values['keep-up']),
+    failFast: Boolean(values['fail-fast']),
     logger,
   });
 

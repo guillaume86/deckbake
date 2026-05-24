@@ -229,7 +229,12 @@ export interface BuildSummary {
   readonly skipped: number;
   readonly failed: number;
   readonly totalMs: number;
-  readonly perKind: Readonly<Record<string, { count: number; ms: number }>>;
+  readonly perKind: Readonly<
+    Record<
+      string,
+      { count: number; ms: number; failed: number; skipped: number }
+    >
+  >;
 }
 
 // Capability declarations bind drivers and recipes. Drivers `provides` a

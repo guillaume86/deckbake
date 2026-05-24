@@ -191,6 +191,128 @@ describe('runBuild', () => {
     ]);
   });
 
+  it('fail-fast: stops after the first record() throw on a 2-slide deck', async () => {
+    let call = 0;
+    const plugin: DeckbakePlugin = {
+      name: 'recipe-fake',
+      kind: 'fake',
+      record: async () => {
+        call += 1;
+        if (call === 1) return { artifact: 'a.fake', bytes: 0, durationMs: 1 };
+        throw new Error('boom');
+      },
+    };
+    const config: DeckbakeConfig = { plugins: [makeDriver(), plugin] };
+
+    const result = await runBuild(config, deckPath, {
+      execute: true,
+      failFast: true,
+      logger: silentLogger(),
+    });
+
+    // Two-slide deck, slide 2 is the failure — no remaining slides
+    // to mark skipped. The 3-slide test below exercises the
+    // downstream-skipped path.
+    expect(result.summary.recorded).toBe(1);
+    expect(result.summary.failed).toBe(1);
+    expect(result.timings).toHaveLength(2);
+    expect(result.timings[0]?.status).toBe('ok');
+    expect(result.timings[1]?.status).toBe('failed');
+  });
+
+  it('fail-fast: marks downstream slides as skipped when a middle slide throws', async () => {
+    // Three-slide deck where slide 2 throws — slide 3's record must
+    // never be called, and its timing entry must come back as 'skipped'.
+    await writeFile(
+      deckPath,
+      `---
+title: alpha
+recipe:
+  fake:
+    payload: a
+---
+
+# Alpha
+
+---
+title: beta
+recipe:
+  fake:
+    payload: b
+---
+
+# Beta
+
+---
+title: gamma
+recipe:
+  fake:
+    payload: c
+---
+
+# Gamma
+`,
+      'utf8',
+    );
+
+    const record = vi.fn(async (_ctx, recipe) => {
+      if ((recipe.options as { payload: string }).payload === 'b') {
+        throw new Error('boom');
+      }
+      return { artifact: 'x.fake', bytes: 0, durationMs: 1 };
+    });
+    const plugin: DeckbakePlugin = {
+      name: 'recipe-fake',
+      kind: 'fake',
+      record,
+    };
+    const config: DeckbakeConfig = { plugins: [makeDriver(), plugin] };
+
+    const result = await runBuild(config, deckPath, {
+      execute: true,
+      failFast: true,
+      logger: silentLogger(),
+    });
+
+    expect(record).toHaveBeenCalledTimes(2); // slide 3 never invoked
+    expect(result.summary.recorded).toBe(1); // slide 1
+    expect(result.summary.failed).toBe(1); // slide 2
+    expect(result.summary.skipped).toBe(1); // slide 3
+    expect(result.timings.map((t) => t.status)).toEqual([
+      'ok',
+      'failed',
+      'skipped',
+    ]);
+    expect(result.summary.perKind.fake?.skipped).toBe(1);
+  });
+
+  it('no fail-fast (default): runs every slide even after a record() throw', async () => {
+    const record = vi.fn(async (_ctx, recipe) => {
+      if ((recipe.options as { payload: string }).payload === 'a') {
+        throw new Error('boom');
+      }
+      return { artifact: 'x.fake', bytes: 0, durationMs: 1 };
+    });
+    const plugin: DeckbakePlugin = {
+      name: 'recipe-fake',
+      kind: 'fake',
+      record,
+    };
+    const config: DeckbakeConfig = { plugins: [makeDriver(), plugin] };
+
+    const result = await runBuild(config, deckPath, {
+      execute: true,
+      // failFast not passed — guard against silently flipping the default.
+      logger: silentLogger(),
+    });
+
+    expect(record).toHaveBeenCalledTimes(2);
+    expect(result.summary.failed).toBe(1);
+    expect(result.summary.recorded).toBe(1);
+    expect(result.summary.skipped).toBe(0);
+    expect(result.timings.map((t) => t.status)).toEqual(['failed', 'ok']);
+  });
+
   it('uses recipe.artifact when set', async () => {
     const seen: string[] = [];
     const plugin: DeckbakePlugin = {

@@ -18,6 +18,7 @@ import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { createLogger } from '@deckbake/core';
 import { addAddon } from '../headmatter.js';
 import { commandsFor, detectPm } from '../pm.js';
 import { scaffoldPlaywrightBdd } from './scaffold-playwright-bdd.js';
@@ -69,10 +70,6 @@ function resolveShortName(name: string): string[] {
   if (name.startsWith('@')) return [name];
   // Bare short name → try recipe first, then driver.
   return SHORT_PREFIXES.map((p) => `${p}${name}`);
-}
-
-function log(opts: AddOptions, msg: string): void {
-  if (!opts.silent) process.stdout.write(`${msg}\n`);
 }
 
 async function readPluginMetadata(
@@ -187,6 +184,7 @@ async function appendExampleSlide(
 }
 
 export async function runAdd(opts: AddOptions): Promise<AddResult> {
+  const logger = createLogger({ silent: opts.silent });
   const candidates = resolveShortName(opts.name);
   let pkgName: string | null = null;
   let metadata: PluginMetadata | null = null;
@@ -202,20 +200,19 @@ export async function runAdd(opts: AddOptions): Promise<AddResult> {
     try {
       const preInstalled = await readPluginMetadata(opts.projectDir, candidate);
       if (preInstalled) {
-        log(opts, `==> ${candidate} already installed; skipping install`);
+        logger.info(`==> ${candidate} already installed; skipping install`);
         metadata = preInstalled;
         pkgName = candidate;
         break;
       }
-      log(opts, `==> installing ${candidate}`);
+      logger.info(`==> installing ${candidate}`);
       installPackage(opts.projectDir, candidate);
       metadata = await readPluginMetadata(opts.projectDir, candidate);
       if (metadata) {
         pkgName = candidate;
         break;
       }
-      log(
-        opts,
+      logger.info(
         `==> ${candidate} installed but has no 'deckbake' metadata; trying next`,
       );
     } catch (err) {
@@ -236,7 +233,7 @@ export async function runAdd(opts: AddOptions): Promise<AddResult> {
   // own slides.md edits below).
   if (!special && metadata.kind != null && metadata.kind !== '') {
     const r = await addAddon(opts.deckPath, pkgName);
-    if (r.changed) log(opts, `==> added '${pkgName}' to slides.md addons:`);
+    if (r.changed) logger.info(`==> added '${pkgName}' to slides.md addons:`);
   }
 
   // Auto-add missing-capability drivers. We don't try to detect which
@@ -250,8 +247,7 @@ export async function runAdd(opts: AddOptions): Promise<AddResult> {
     if (!driver) continue;
     if (driver === '@deckbake/driver-local') continue; // implicit; no install
     // Recurse for non-implicit drivers we know how to supply.
-    log(
-      opts,
+    logger.info(
       `==> ${pkgName} requires capability '${cap}'; auto-adding ${driver}`,
     );
     const subOpts: AddOptions = {
@@ -268,8 +264,7 @@ export async function runAdd(opts: AddOptions): Promise<AddResult> {
   // Complicated plugins → commented configHint block.
   if (metadata.autoWire === false && metadata.configHint) {
     await ensureConfigWithHint(opts.projectDir, pkgName, metadata.configHint);
-    log(
-      opts,
+    logger.info(
       `==> ${pkgName} needs explicit config — wrote a commented block to deckbake.config.ts`,
     );
   }
@@ -282,7 +277,7 @@ export async function runAdd(opts: AddOptions): Promise<AddResult> {
     metadata.kind !== ''
   ) {
     await appendExampleSlide(opts.deckPath, metadata.kind);
-    log(opts, `==> appended an example '${metadata.kind}' slide to the deck`);
+    logger.info(`==> appended an example '${metadata.kind}' slide to the deck`);
   }
 
   // Special-scaffold handlers — recipe-specific post-install setup that

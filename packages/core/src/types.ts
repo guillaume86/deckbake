@@ -115,8 +115,41 @@ export interface ServiceRegistry {
 
 export interface Logger {
   step(msg: string): void;
+  info(msg: string): void;
   warn(msg: string): void;
   error(msg: string): void;
+  // Heading-style divider, e.g. "── Spinning up compose stack ──".
+  section(title: string): void;
+  // Begins a task whose status (in-progress → succeed/fail) is rendered
+  // inline. In TTY mode a Braille spinner ticks and the row updates in
+  // place; in non-TTY mode a single line is emitted on start and another
+  // on completion. See [[TaskHandle]] for the returned controls.
+  startTask(opts: TaskOptions): TaskHandle;
+}
+
+export interface TaskOptions {
+  // Human-readable label rendered to the right of the spinner / glyph.
+  readonly label: string;
+  // 1-based position in a sequence, surfaced as `[index/total]`.
+  // Both must be present to render the counter prefix; omit either to
+  // render the task without a counter.
+  readonly index?: number;
+  readonly total?: number;
+  // Right-aligned tag (e.g. recipe kind) rendered before the elapsed
+  // time. Omit to skip the tag column.
+  readonly kind?: string;
+}
+
+export interface TaskHandle {
+  // Replace the label mid-task (e.g. surface a sub-step) without
+  // resetting the elapsed-time counter.
+  update(label?: string): void;
+  // Mark the task done. Optional label override for the final line.
+  succeed(label?: string): void;
+  // Mark the task failed. The optional error is rendered indented under
+  // the failing row in red; without one, only the row glyph + label
+  // change.
+  fail(label?: string, err?: Error): void;
 }
 
 // Cross-cutting CLI flags that need to flow into plugin hooks. Keep this

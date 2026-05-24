@@ -5,7 +5,7 @@ export {
 } from './context.js';
 export { extractRecipe } from './extract-recipe.js';
 export { type LoadAddonsOptions, loadAddonPlugins } from './load-addons.js';
-export { createLogger } from './logger.js';
+export { type CreateLoggerOptions, createLogger } from './logger.js';
 export { type ParseDeckOptions, parseDeck } from './parser.js';
 export { resolveArtifact } from './resolve-artifact.js';
 export {

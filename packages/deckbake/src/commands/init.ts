@@ -13,6 +13,7 @@ import { existsSync } from 'node:fs';
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { createLogger, type Logger } from '@deckbake/core';
 import { commandsFor, detectPm } from '../pm.js';
 import { runAdd } from './add.js';
 
@@ -27,10 +28,6 @@ interface PkgJson {
   scripts?: Record<string, string>;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
-}
-
-function log(opts: InitOptions, msg: string): void {
-  if (!opts.silent) process.stdout.write(`${msg}\n`);
 }
 
 async function assertSlidevProject(opts: InitOptions): Promise<void> {
@@ -90,7 +87,7 @@ function installMetapackage(projectDir: string): void {
 
 async function updatePackageScripts(
   projectDir: string,
-  log: (msg: string) => void,
+  logger: Logger,
 ): Promise<void> {
   const pkgPath = join(projectDir, 'package.json');
   const pkg = JSON.parse(await readFile(pkgPath, 'utf8')) as PkgJson;
@@ -98,18 +95,20 @@ async function updatePackageScripts(
 
   if (!pkg.scripts['build:deck']) {
     pkg.scripts['build:deck'] = 'deckbake build';
-    log("==> added 'build:deck' script to package.json");
+    logger.info("==> added 'build:deck' script to package.json");
   }
 
   const existingBuild = pkg.scripts['build'];
   if (existingBuild === undefined) {
     pkg.scripts['build'] = 'deckbake build && slidev build';
-    log("==> added 'build' script to package.json");
+    logger.info("==> added 'build' script to package.json");
   } else if (existingBuild === 'slidev build') {
     pkg.scripts['build'] = 'deckbake build && slidev build';
-    log("==> rewrote 'build' script to bake artefacts before exporting");
+    logger.info(
+      "==> rewrote 'build' script to bake artefacts before exporting",
+    );
   } else {
-    log(
+    logger.info(
       `==> existing 'build' script (${existingBuild}) left untouched — prepend 'deckbake build && ' yourself if you want pre-bake`,
     );
   }
@@ -130,12 +129,14 @@ async function ensureGitignoreEntry(projectDir: string): Promise<boolean> {
 }
 
 export async function runInit(opts: InitOptions): Promise<void> {
+  const logger = createLogger({ silent: opts.silent });
+
   await assertSlidevProject(opts);
 
   if (isDeckbakeResolvable(opts.projectDir)) {
-    log(opts, '==> deckbake already installed; skipping install');
+    logger.info('==> deckbake already installed; skipping install');
   } else {
-    log(opts, '==> installing deckbake');
+    logger.info('==> installing deckbake');
     installMetapackage(opts.projectDir);
   }
 
@@ -148,9 +149,10 @@ export async function runInit(opts: InitOptions): Promise<void> {
     ...(opts.silent !== undefined ? { silent: opts.silent } : {}),
   });
 
-  await updatePackageScripts(opts.projectDir, (msg) => log(opts, msg));
+  await updatePackageScripts(opts.projectDir, logger);
   const gitignoreChanged = await ensureGitignoreEntry(opts.projectDir);
-  if (gitignoreChanged) log(opts, "==> added 'public/deckbake/' to .gitignore");
+  if (gitignoreChanged)
+    logger.info("==> added 'public/deckbake/' to .gitignore");
 
-  log(opts, '==> done. next: pnpm build:deck && pnpm dev');
+  logger.info('==> done. next: pnpm build:deck && pnpm dev');
 }

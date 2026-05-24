@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { createLogger } from '@deckbake/core';
 import { removeAddon } from '../headmatter.js';
 import { commandsFor, detectPm } from '../pm.js';
 
@@ -20,10 +21,6 @@ const SHORT_PREFIXES = ['@deckbake/recipe-', '@deckbake/driver-'] as const;
 function candidates(name: string): string[] {
   if (name.startsWith('@')) return [name];
   return SHORT_PREFIXES.map((p) => `${p}${name}`);
-}
-
-function log(opts: RemoveOptions, msg: string): void {
-  if (!opts.silent) process.stdout.write(`${msg}\n`);
 }
 
 async function findInstalled(
@@ -86,6 +83,7 @@ async function stripConfigBlock(
 }
 
 export async function runRemove(opts: RemoveOptions): Promise<void> {
+  const logger = createLogger({ silent: opts.silent });
   const options = candidates(opts.name);
   const pkgName = await findInstalled(opts.projectDir, options);
   if (!pkgName) {
@@ -94,13 +92,13 @@ export async function runRemove(opts: RemoveOptions): Promise<void> {
     );
   }
 
-  log(opts, `==> uninstalling ${pkgName}`);
+  logger.info(`==> uninstalling ${pkgName}`);
   uninstallPackage(opts.projectDir, pkgName);
 
   const removed = await removeAddon(opts.deckPath, pkgName);
   if (removed.changed)
-    log(opts, `==> removed '${pkgName}' from slides.md addons:`);
+    logger.info(`==> removed '${pkgName}' from slides.md addons:`);
 
   await stripConfigBlock(opts.projectDir, pkgName);
-  log(opts, `==> stripped any commented config block for ${pkgName}`);
+  logger.info(`==> stripped any commented config block for ${pkgName}`);
 }

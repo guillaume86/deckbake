@@ -41,7 +41,18 @@ afterEach(async () => {
 });
 
 function silentLogger(): Logger {
-  return { step: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  return {
+    step: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    section: vi.fn(),
+    startTask: vi.fn(() => ({
+      update: vi.fn(),
+      succeed: vi.fn(),
+      fail: vi.fn(),
+    })),
+  };
 }
 
 function makeDriver(): DeckbakePlugin {

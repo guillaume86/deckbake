@@ -54,7 +54,7 @@ it via `<AsciinemaCast>`.
   spawns on the host via `child_process.spawn` (no shell), throwing
   `ExecError` on non-zero unless `allowNonZero: true`
 - `@deckbake/recipe-asciinema`: backend shells out to
-  `asciinema-automation` (Phase 5 will replace this); ships
+  `asciinema-automation` (Phase 7 will replace this); ships
   `AsciinemaCast.vue` ported from the reference consumer
 - `deckbake` CLI: `deckbake build` (dry-run by default) and
   `deckbake build --execute`; loads `deckbake.config.ts` via `jiti`
@@ -86,7 +86,7 @@ it via `<AsciinemaCast>`.
   must do the same so the runtime's catch-and-fail-recipe pattern works
   uniformly.
 - **Tapes live under `<deck.dir>/<tapesDir>`**: `recipe-asciinema`'s
-  `tapesDir` resolves relative to the slides.md location. Phase 4
+  `tapesDir` resolves relative to the slides.md location. Phase 6
   mpleo-demos can keep its `tapes/` at the project root by setting
   `tapesDir: '../tapes'`.
 - **Recipe YAML shape**: `artifact:` lives **inside** the kind block;
@@ -143,7 +143,7 @@ against a stay-alive container, end-to-end.
 - **Host Node + container service** is the preferred driver shape.
   Phase 1's verify.sh path (whole Node process inside Docker) was a
   workaround for asciinema-on-Windows; Phase 2 eliminates the bash
-  wrapper. Future drivers (Phase 3 playwright, Phase 4 mssql) should
+  wrapper. Future drivers (Phase 3 playwright, Phase 3 sqlcmd) should
   follow the same shape unless they fundamentally can't run from Node.
 - **`PipelineContext.runOptions`** is part of the contract for
   cross-cutting CLI flags (`execute`, `keepUp`). Phase 3+ plugins can
@@ -160,7 +160,7 @@ against a stay-alive container, end-to-end.
 - **`docker compose up -d --wait`** is sufficient for services with
   healthchecks. The marker-file polling from mpleo-demos
   (`waitForRecorderReady`) is consumer-specific; deferred until
-  Phase 4 actually needs it.
+  Phase 6 actually needs it.
 - **`--keep-up`** is a context-level flag (`runOptions.keepUp`), not
   driver-compose-specific. Other Phase 3+ drivers can honour the same
   flag by reading it from ctx.
@@ -227,7 +227,7 @@ three artifact types in one build.
 - **`env:` block on recipes is the generic frontmatter→runner seam.**
   No consumer concept (tenant routing, storage state, auth tokens) lives
   in any deckbake plugin; consumers pipe them through `env:` and the
-  runner reads what it cares about. Phase 4 mpleo-demos uses
+  runner reads what it cares about. Phase 6 mpleo-demos uses
   `env: { TENANT: ... }`, not a plugin-side `tenant:` field. The
   Phase 3 spec text mentioning `tenant:` was rewritten in light of this.
 - **`DECKBAKE_*` env prefix is plugin-owned (reserved).** Recipes
@@ -250,7 +250,7 @@ three artifact types in one build.
   ship a runner image — consumers bring their own (see
   `examples/multi-recipe/playwright/`).
 - **`recipe-sqlcmd` JSON output shape is locked** by `SqlResult.vue`'s
-  read: `{ query, columns, rows, ranAt, durationMs }`. Phase 4 must
+  read: `{ query, columns, rows, ranAt, durationMs }`. Phase 6 must
   preserve this shape verbatim or migrate the Vue component in lockstep.
 - **Inline gherkin support uses `<featuresDir>/.synth/<tag>.feature`.**
   The plugin writes the file before exec and cleans up after (success
@@ -266,13 +266,198 @@ three artifact types in one build.
 **Notes**:
 - Cross-recipe state via `ctx.state` was not exercised — the
   multi-recipe example has no narrative dependency between recipes.
-  Convention deferred until a real consumer needs it (likely Phase 4).
+  Convention deferred until a real consumer needs it (likely Phase 6).
 - The playwright runner image (`examples/multi-recipe/playwright/`) is
   example-specific. Following the "second-consumer triggers
-  abstraction" rule from Phase 4 "Notes", it does not get extracted
+  abstraction" rule from Phase 6 "Notes", it does not get extracted
   into a shared `@deckbake/runner-playwright` package yet.
 
-## Phase 4 — Mpleo-demos migration
+## Phase 4 — Plugin/consumer boundary cleanup
+
+**Status**: not started.
+
+**Goal**: stop leaking plugin internals into the consumer's Dockerfile
+and compose.yaml. A consumer who adopts `recipe-asciinema` (or
+`recipe-playwright-bdd`, or `recipe-sqlcmd`) should not have to encode
+the recorder's `PS1` requirements, pin the right pip package, or
+remember which env vars neutralise pagers. Today, they do.
+
+**The issues, concretely**:
+
+The walking-skeleton's
+[Dockerfile](examples/walking-skeleton/Dockerfile) was supposed to be
+the consumer's file. Look at what is actually in it:
+
+- `apt install asciinema python3 python3-pip` + `pip install
+  asciinema-automation==0.2.2` — the recording stack itself. Pure
+  recipe-asciinema concern.
+- `PS1='\n>>> '`, `PS2`, `HISTFILE=/dev/null`, `unset PROMPT_COMMAND` —
+  exists *only* because `asciinema-automation`'s expect-loop hardcodes
+  this prompt shape. Pure plugin contract.
+- `PAGER=cat`, `GIT_PAGER=cat`, `LESS=FRX` — neutralising pagers
+  because asciinema-automation hangs on a TTY pager. Pure plugin
+  contract.
+- `TERM=xterm-256color`, `COLORTERM=truecolor` — recorder terminal
+  env, not the application's.
+- `corepack enable && corepack prepare pnpm@11.1.3`, recursive
+  `node_modules` cleanup, `pnpm install --frozen-lockfile` — deckbake
+  workspace plumbing, not consumer-shaped.
+
+The smoking gun: [examples/multi-recipe/recorder/Dockerfile](examples/multi-recipe/recorder/Dockerfile)
+opens with `# Recorder image — lifted from
+examples/walking-skeleton/Dockerfile.` Two examples, two near-identical
+Dockerfiles, because there is no plugin-provided primitive. Every new
+consumer copies again or gets it subtly wrong.
+
+A second instance of the same leak: the `mounts:` table in
+[deckbake.compose.config.ts](examples/walking-skeleton/deckbake.compose.config.ts)
+**must mirror** `volumes:` in
+[compose.yaml](examples/walking-skeleton/compose.yaml). Two files, one
+shared truth, no tool checking. The plugin contract says "tapes live
+under `<deck.dir>/<tapesDir>`" — the consumer translates that into a
+bind-mount AND a `mounts:` entry by hand. A typo silently records
+nothing (the Phase 2 "runtime guarantees artifact parent dir exists"
+guarantee was added precisely because asciinema-automation exits 0 in
+that case).
+
+A third: every recipe-using container needs deckbake itself installed
+somehow. The walking-skeleton handles this by bind-mounting the entire
+workspace and running `pnpm install` inside the container build. A
+real consumer would not want that shape, but there is no other
+documented option.
+
+**What "fixed" looks like**:
+
+- A consumer wires up what they own (their app, their CLI tools, their
+  service stack). The plugin owns the rest.
+- When a consumer's deployment is out of sync with a plugin's
+  expectations (missing mount, wrong volume target, wrong base image),
+  the failure mode is loud and early — not "asciinema-automation
+  silently exits 0 because the dir was missing."
+- A plugin update can change recording internals (Phase 7's asciinema
+  port being the obvious case) without requiring a coordinated edit
+  across every consumer's Dockerfile.
+
+**Open design questions** (do not lock in yet):
+
+- **Where does the plugin-provided container surface live?**
+  Candidates: a published base image
+  (`ghcr.io/deckbake/recipe-asciinema:debian-v2`), a Dockerfile
+  fragment shipped in the package and `COPY --from=`'d, an on-the-fly
+  image built by `driver-compose`. Each has trade-offs (publishing
+  pipeline, base-image lock-in, build-time cost).
+- **How does the plugin declare its compose requirements?** Possible
+  shapes: plugin returns a manifest from `configResolved` (e.g.
+  `{ requires: [{ host: 'tapes', container: '<workdir>/tapes' }] }`)
+  and `driver-compose` asserts at `buildStart`. Or a plugin-side
+  rewriter against a compose template. Or no codified contract —
+  `deckbake doctor` reads both files and diffs.
+- **How does the consumer extend the plugin-provided container?**
+  If the consumer needs their CLI / psql / their app-specific tools
+  inside the recording shell, the obvious shape is `FROM
+  <plugin-image>` — but that locks them into the plugin's base distro
+  choice, which may conflict with their app stack.
+- **What is still genuinely consumer-owned?** Almost certainly: their
+  app container, their DB container, project-specific bind-mounts,
+  app-level env. Maybe: choice of recorder base distro. Probably not:
+  any of the bash/PS1/pager/asciinema-pin lines.
+- **Does this phase block on Phase 7?** Some leaks (the bash-expect
+  lines, the python pin) literally disappear when asciinema-automation
+  is replaced by the Node port. Worth deciding whether to do the
+  abstraction work against the current Python toolchain or wait for
+  the cleaner Node-port surface.
+
+**Forcing function**: USECASES.md describes the canonical first
+consumer's setup. Before locking any design here, diff a draft against
+mpleo-demos's actual Dockerfile and compose.yaml. If the abstraction
+makes their setup *worse* or requires them to fight it, the
+abstraction is wrong.
+
+**Notes**:
+- Standing project rule (CLAUDE.md, Phase 6 "Notes"): "wait for the
+  second consumer before abstracting." Walking-skeleton, multi-recipe,
+  and mpleo-demos already produce three near-identical Dockerfiles —
+  that is the second-consumer signal that justifies this phase. But it
+  is still easy to invent a four-layer plugin-image registry no
+  consumer actually wanted; stay close to the leak you're fixing.
+- Phase 6 (mpleo-demos migration) is the real integration test for
+  whatever lands here. If this phase makes that migration harder, it
+  is wrong.
+
+## Phase 5 — CLI scaffolding (`new` / `init` / `add`)
+
+**Status**: not started.
+
+**Goal**: a consumer can bootstrap a deckbake project (or add deckbake
+to an existing Slidev deck, or add a recipe to an existing deckbake
+project) without copying the walking-skeleton by hand and reading
+PHASES.md.
+
+**Commands sketched (not yet specified)**:
+
+- `deckbake new <dir>` — scaffold a fresh project: `package.json`,
+  `deckbake.config.ts`, `slides/slides.md`, a chosen driver + at least
+  one recipe, build/dev scripts. Includes whatever plugin-provided
+  container surface lands in Phase 4.
+- `deckbake init` — additive variant: run inside an existing Slidev
+  deck, write `deckbake.config.ts`, patch `slides.md`'s `addons:`
+  headmatter, add deckbake deps. Don't clobber anything the consumer
+  already has.
+- `deckbake add <plugin>` — extend an existing deckbake project with
+  another recipe (e.g. `deckbake add recipe-playwright-bdd`): install
+  the package, append to `deckbake.config.ts` `plugins:`, append to
+  `slides.md` `addons:`, scaffold any required plugin assets.
+
+**The motivating problem**:
+
+Today, someone who wants to use deckbake reads PHASES.md, opens the
+walking-skeleton, and copies four files by hand:
+
+- `package.json` (correct deps, correct scripts)
+- `deckbake.config.ts` (correct driver, correct recipe, correct `via:`
+  strings)
+- `slides/slides.md` (correct `addons:` headmatter — easy to miss, and
+  Slidev fails silently if you do)
+- `Dockerfile` + `compose.yaml` (the leaky-abstraction concerns from
+  Phase 4)
+
+CLAUDE.md flags an unavoidable duplication: "a consumer deck lists
+each recipe plugin twice — once in `slides.md` headmatter `addons:`
+and once in `deckbake.config.ts` `plugins:`." That paper-cut is
+exactly what `add` would neutralise: name the plugin once, the CLI
+edits both files.
+
+**Open design questions** (do not lock in yet):
+
+- **Ordering vs Phase 4**: this phase intentionally lands after
+  Phase 4 because the scaffolder's output is only as good as the
+  underlying abstraction. If `new` is built against today's
+  Dockerfile, it codifies the leak. If Phase 4 changes the surface,
+  `new` is rewritten.
+- **`init` vs `new`**: one command with a flag, or two distinct
+  commands? mpleo-demos's case is `init` (working Slidev deck, adopt
+  deckbake incrementally). A fresh consumer is `new`. Worth checking
+  whether they diverge enough to warrant two commands.
+- **Config-file editing**: AST-editing `deckbake.config.ts` and
+  `slides.md` frontmatter is doable but fragile (user comments,
+  formatting). Two camps: format-preserving edits, or "regenerate
+  from a manifest the user keeps."
+- **What does `add` scaffold beyond the package?**
+  `recipe-playwright-bdd` needs a `features/` dir and a runner image.
+  `recipe-sqlcmd` needs a SQL dir. Should `add` scaffold these, or
+  stop at package install + config wiring?
+- **Interactivity**: prompt for missing choices (driver: local/compose?
+  recipes: which subset?) or fully flag-driven? Slidev's own
+  scaffolder is prompt-driven; staying consistent is probably right.
+
+**Notes**:
+- This phase is the "polish for v0.1.0 ship" complement to Phase 6.
+  If Phase 6 succeeds, the bare consumer story is "follow a 5-step
+  doc and copy-paste"; this phase moves it to "run one command."
+- `add` is optional for v0.1.0 if it complicates things. `new` +
+  `init` are the floor.
+
+## Phase 6 — Mpleo-demos migration
 
 **Goal**: the canonical consumer (see USECASES.md) uses deckbake; its
 `runner/` directory is deleted.
@@ -296,7 +481,7 @@ three artifact types in one build.
   into a `@deckbake/bdd-helpers` package only after a *second* consumer
   appears — premature abstraction is the bigger risk.
 
-## Phase 5 — Port asciinema-automation to Node
+## Phase 7 — Port asciinema-automation to Node
 
 **Goal**: `@deckbake/recipe-asciinema` drives the recording natively, so
 the plugin doesn't need `pip install asciinema-automation` (or Python on
@@ -336,7 +521,7 @@ pinned to a legacy stack that ages out further every release.
   flow logic, not the abstraction — keep the surface tight enough that a
   second tape DSL could swap in later without touching `record()`.
 - Phase 1 ships shelling out to `asciinema-automation` against asciinema
-  v2; the migration in Phase 4 keeps using that. This phase replaces the
+  v2; the migration in Phase 6 keeps using that. This phase replaces the
   underlying tool without changing the per-slide `recipe:` contract.
 - Consider whether `node-pty` belongs in `@deckbake/recipe-asciinema`
   directly (heavy native dep with prebuilds) or in a sibling

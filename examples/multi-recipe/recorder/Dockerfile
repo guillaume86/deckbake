@@ -1,5 +1,5 @@
 # Recorder image — lifted from examples/walking-skeleton/Dockerfile.
-# Phase 5 of PHASES.md replaces this Python-based toolchain with a Node
+# Phase 7 of PHASES.md replaces this Python-based toolchain with a Node
 # port; until then, mirror mpleo-demos's working stack.
 
 FROM node:22-bookworm-slim

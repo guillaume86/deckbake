@@ -3,7 +3,7 @@
 # Mirrors the mpleo-demos recorder image (the reference consumer's
 # working setup), since asciinema-automation 0.2.x speaks asciinema v2's
 # CLI (--cols/--rows, banner format) — asciinema v3 (Rust) is NOT
-# compatible without significant changes. Phase 5 of PHASES.md will
+# compatible without significant changes. Phase 7 of PHASES.md will
 # replace this Python toolchain with a Node port; until then, mirror.
 #
 # Usage from the repo root:

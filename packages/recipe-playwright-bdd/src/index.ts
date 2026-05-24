@@ -48,6 +48,12 @@ export interface PlaywrightBddOptions {
   // '.deckbake/playwright-out'. Honoured both for finding the runner's
   // webm and for the bind-mount in the generated compose override.
   readonly outDir?: string;
+  // Env vars passed to `docker compose exec -e ...` for every BDD recipe
+  // run by this plugin. Per-recipe `env:` in slides.md merges on top and
+  // wins per key. Typical use: forward a host-side secret once in
+  // deckbake.config.ts (`env: { MPLEO_SA_PASSWORD: process.env['MPLEO_SA_PASSWORD'] ?? '' }`)
+  // instead of repeating the same block on every BDD slide.
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 const ARTIFACT_DEFAULTS: ArtifactDefaults = {
@@ -164,11 +170,15 @@ export function playwrightBdd(opts: PlaywrightBddOptions = {}): DeckbakePlugin {
       const recipeEnv = recipe.options['env'] as
         | Record<string, string>
         | undefined;
+      // Per-recipe `env:` wins per key over plugin-level — more specific
+      // scope overrides less specific.
+      const mergedEnv = { ...opts.env, ...recipeEnv };
+      const hasEnv = Object.keys(mergedEnv).length > 0;
 
       try {
         await ctx.exec(['/entrypoint.sh', tag], {
           via,
-          ...(recipeEnv ? { env: recipeEnv } : {}),
+          ...(hasEnv ? { env: mergedEnv } : {}),
         });
       } finally {
         if (synth) await synth.cleanup();

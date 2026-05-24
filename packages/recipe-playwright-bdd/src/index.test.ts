@@ -327,6 +327,69 @@ describe('recipe-playwright-bdd / record', () => {
     await rm(absArtifact.replace(/\.webm$/, '.chapters.vtt'), { force: true });
   });
 
+  it('passes plugin-level env to ctx.exec when no recipe.env set', async () => {
+    const deck = makeDeck();
+    const { slideCtx, execMock } = setupRunnerMock(deck, 'demo');
+
+    await playwrightBdd({
+      env: { MPLEO_SA_PASSWORD: 'shhh' },
+    }).record!(slideCtx, {
+      kind: 'playwright-bdd',
+      options: { feature: 'demo.feature' },
+    });
+
+    const [, opts] = execMock.mock.calls[0]!;
+    expect(opts?.env).toEqual({ MPLEO_SA_PASSWORD: 'shhh' });
+
+    const absArtifact = resolve(process.cwd(), 'public/deckbake/landing.webm');
+    await rm(absArtifact, { force: true });
+    await rm(absArtifact.replace(/\.webm$/, '.chapters.vtt'), { force: true });
+  });
+
+  it('merges plugin-level env with recipe.env (different keys)', async () => {
+    const deck = makeDeck();
+    const { slideCtx, execMock } = setupRunnerMock(deck, 'demo');
+
+    await playwrightBdd({
+      env: { MPLEO_SA_PASSWORD: 'shhh' },
+    }).record!(slideCtx, {
+      kind: 'playwright-bdd',
+      options: {
+        feature: 'demo.feature',
+        env: { TENANT: 'foo' },
+      },
+    });
+
+    const [, opts] = execMock.mock.calls[0]!;
+    expect(opts?.env).toEqual({ MPLEO_SA_PASSWORD: 'shhh', TENANT: 'foo' });
+
+    const absArtifact = resolve(process.cwd(), 'public/deckbake/landing.webm');
+    await rm(absArtifact, { force: true });
+    await rm(absArtifact.replace(/\.webm$/, '.chapters.vtt'), { force: true });
+  });
+
+  it('recipe.env overrides plugin-level env for the same key', async () => {
+    const deck = makeDeck();
+    const { slideCtx, execMock } = setupRunnerMock(deck, 'demo');
+
+    await playwrightBdd({
+      env: { TENANT: 'plugin-default' },
+    }).record!(slideCtx, {
+      kind: 'playwright-bdd',
+      options: {
+        feature: 'demo.feature',
+        env: { TENANT: 'recipe-wins' },
+      },
+    });
+
+    const [, opts] = execMock.mock.calls[0]!;
+    expect(opts?.env).toEqual({ TENANT: 'recipe-wins' });
+
+    const absArtifact = resolve(process.cwd(), 'public/deckbake/landing.webm');
+    await rm(absArtifact, { force: true });
+    await rm(absArtifact.replace(/\.webm$/, '.chapters.vtt'), { force: true });
+  });
+
   it('writes a synth feature for inline gherkin under recipes/.synth/ and cleans it up', async () => {
     const deck = makeDeck();
     const { slideCtx, execMock } = setupRunnerMock(deck, 'synth');

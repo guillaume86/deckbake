@@ -73,7 +73,17 @@ export function compose(opts: ComposeOptions): DeckbakePlugin {
       const upTask = ctx.logger.startTask({
         label: `docker ${upArgs.slice(0, 4).join(' ')} ... up`,
       });
-      const upResult = await runSpawn(['docker', ...upArgs]);
+      // Stream `docker compose up --wait`'s own progress lines into the
+      // task's sub-row. Compose prints "Container <name> Waiting",
+      // "Container <name> Healthy", "Container <name> Exited" etc. as
+      // services come up — surface those events so the user has
+      // something to watch during the (often slow) healthcheck wait.
+      const upResult = await runSpawn(['docker', ...upArgs], {
+        onStderr(line) {
+          const m = /Container\s+(\S+)\s+(\S+)$/.exec(line.trim());
+          if (m) upTask.detail(`› ${m[1]} ${m[2]}`);
+        },
+      });
       if (upResult.exitCode !== 0) {
         upTask.fail(undefined, new ExecError(['docker', ...upArgs], upResult));
         throw new ExecError(['docker', ...upArgs], upResult);
@@ -145,10 +155,10 @@ function composeExec(args: {
       }
     }
     execArgs.push(args.service, ...translatedCmd);
-    const result = await runSpawn(
-      ['docker', ...execArgs],
-      opts?.stdin !== undefined ? { stdin: opts.stdin } : undefined,
-    );
+    const result = await runSpawn(['docker', ...execArgs], {
+      ...(opts?.stdin !== undefined ? { stdin: opts.stdin } : {}),
+      ...(opts?.onStdout ? { onStdout: opts.onStdout } : {}),
+    });
     if (result.exitCode !== 0 && !opts?.allowNonZero) {
       // Surface the user's original cmd in the error, not the docker exec
       // wrapping — the wrapping is a driver-internal detail.

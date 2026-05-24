@@ -57,6 +57,13 @@ export interface ExecOptions {
   readonly via?: string;
   readonly tee?: string;
   readonly allowNonZero?: boolean;
+  // Fires once per stdout line as it arrives (line-buffered). Callers
+  // typically funnel selected lines into `ctx.task?.detail(...)` so the
+  // recipe row reflects the running child's progress instead of
+  // appearing silent. Lines lose their trailing `\n`. If a chunk
+  // straddles a newline, the partial tail is buffered until the next
+  // chunk completes the line.
+  readonly onStdout?: (line: string) => void;
 }
 
 // Non-zero exit codes throw (ExecError, with stdout/stderr/exitCode/cmd).
@@ -152,6 +159,14 @@ export interface TaskHandle {
   // Replace the label mid-task (e.g. surface a sub-step) without
   // resetting the elapsed-time counter.
   update(label?: string): void;
+  // Surface a sub-step under the spinner row. In TTY mode the sub-line
+  // is rendered indented under the parent and overwritten on each
+  // call; in non-TTY mode each call emits a discrete `[x/y]   › <line>`
+  // entry. Recipe authors call this from inside long-running
+  // `record()` blocks to give the user something to watch — `> git switch
+  // master` from an asciinema tape, `Running 1 test...` from
+  // playwright-bdd, `mssql Healthy` from a compose up wait.
+  detail(line: string): void;
   // Mark the task done. Optional label override for the final line.
   succeed(label?: string): void;
   // Mark the task failed. The optional error is rendered indented under
@@ -176,6 +191,12 @@ export interface PipelineContext {
   readonly logger: Logger;
   readonly exec: ExecFn;
   readonly runOptions: RunOptions;
+  // The current recipe's task handle, set by the runtime around each
+  // `record()` call. Recipes use this to surface in-progress details
+  // (`ctx.task?.detail('› running step X')`). Undefined outside of a
+  // recipe scope (e.g. during configResolved / buildStart) where there
+  // is no per-recipe row to attach detail lines to.
+  readonly task?: TaskHandle;
   // Each plugin passes its own {subdir, ext} — core has no kind registry.
   resolveArtifact(recipe: Recipe, defaults: ArtifactDefaults): string;
   // Guarantees the artifact's parent dir exists on the host before the

@@ -11,6 +11,7 @@ import type {
   RunOptions,
   ServiceRegistry,
   Slide,
+  TaskHandle,
 } from './types.js';
 
 const DEFAULT_RUN_OPTIONS: RunOptions = {
@@ -33,7 +34,11 @@ export function createPipelineContext(
   return buildContext(opts, null);
 }
 
-export function withSlide(ctx: PipelineContext, slide: Slide): PipelineContext {
+export function withSlide(
+  ctx: PipelineContext,
+  slide: Slide,
+  task?: TaskHandle,
+): PipelineContext {
   return buildContext(
     {
       deck: ctx.deck,
@@ -43,12 +48,14 @@ export function withSlide(ctx: PipelineContext, slide: Slide): PipelineContext {
       runOptions: ctx.runOptions,
     },
     slide,
+    task ?? ctx.task,
   );
 }
 
 function buildContext(
   opts: CreateContextOptions,
   slide: Slide | null,
+  task?: TaskHandle,
 ): PipelineContext {
   const state = opts.state ?? new Map<string, unknown>();
   const runOptions = opts.runOptions ?? DEFAULT_RUN_OPTIONS;
@@ -75,6 +82,7 @@ function buildContext(
     logger: opts.logger,
     exec,
     runOptions,
+    ...(task !== undefined ? { task } : {}),
     resolveArtifact(recipe: Recipe, defaults: ArtifactDefaults) {
       const title = slide?.title;
       if (!title) {

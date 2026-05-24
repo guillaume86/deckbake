@@ -76,6 +76,7 @@ export function asciinema(opts: AsciinemaOptions = {}): DeckbakePlugin {
       const shell = opts.shell ?? 'bash';
       const shellCmd = [...prefix, shell];
 
+      const task = ctx.task;
       try {
         const result = await runTape({
           tapePath,
@@ -84,6 +85,17 @@ export function asciinema(opts: AsciinemaOptions = {}): DeckbakePlugin {
           cols: opts.cols ?? 100,
           rows: opts.rows ?? 30,
           expectTimeoutMs: opts.expectTimeoutMs ?? 600_000,
+          onInstruction(instr) {
+            // Surface typed lines + their expect markers on the task's
+            // sub-row. Skip wait/delay/sendControl/sendArrow — they're
+            // either too chatty or render badly as text.
+            if (!task) return;
+            if (instr.kind === 'send' || instr.kind === 'sendLine') {
+              task.detail(`› ${trim80(instr.text)}`);
+            } else if (instr.kind === 'expect') {
+              task.detail(`· expect /${trim80(instr.pattern)}/`);
+            }
+          },
         });
 
         return {
@@ -99,6 +111,14 @@ export function asciinema(opts: AsciinemaOptions = {}): DeckbakePlugin {
 }
 
 export default asciinema;
+
+function trim80(s: string): string {
+  // Tape-instruction text can carry trailing \n / control chars that
+  // garble the spinner row. Strip + truncate so the sub-row stays one
+  // visual line.
+  const oneLine = s.replace(/\s+/g, ' ').trim();
+  return oneLine.length > 80 ? `${oneLine.slice(0, 77)}...` : oneLine;
+}
 
 function resolveTape(deckDir: string, tapesDir: string, tape: string): string {
   if (isAbsolute(tape)) return tape;

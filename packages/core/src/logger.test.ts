@@ -152,6 +152,42 @@ describe('createLogger.startTask in TTY mode', () => {
   });
 });
 
+describe('createLogger.startTask.detail()', () => {
+  it('emits an indented `[x/y]` sub-line in non-TTY mode', () => {
+    const out = fakeStream();
+    const logger = createLogger({ stream: out, tty: false });
+    const task = logger.startTask({ label: 'rec', index: 2, total: 8 });
+    task.detail('› git switch master');
+    task.detail('· expect /(master)/');
+    task.succeed();
+    const lines = out.buffer.split('\n').filter((l) => l.length > 0);
+    expect(lines.some((l) => l.includes('› git switch master'))).toBe(true);
+    expect(lines.some((l) => l.includes('· expect /(master)/'))).toBe(true);
+    // No \r — non-TTY mode never overwrites.
+    expect(out.buffer).not.toContain('\r');
+  });
+
+  it('writes a sub-row in TTY mode (renders the most recent detail)', () => {
+    const out = fakeStream();
+    const logger = createLogger({ stream: out, tty: true });
+    const task = logger.startTask({ label: 'rec' });
+    task.detail('› running step 1');
+    task.detail('› running step 2');
+    task.succeed();
+    // Most recent detail string appears in the cumulative output.
+    expect(out.buffer).toContain('running step 2');
+  });
+
+  it('silent: true drops detail() calls', () => {
+    const out = fakeStream();
+    const logger = createLogger({ stream: out, silent: true, tty: false });
+    const task = logger.startTask({ label: 'rec' });
+    task.detail('› anything');
+    task.succeed();
+    expect(out.buffer).toBe('');
+  });
+});
+
 describe('createLogger.startTask in non-TTY mode', () => {
   it('emits a start line, then a succeed line — no \\r overwrite', () => {
     const out = fakeStream();

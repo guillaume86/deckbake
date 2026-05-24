@@ -116,6 +116,8 @@ function makeTaskHandle(args: TaskHandleArgs): TaskHandle {
   let done = false;
   let frame = 0;
   let timer: NodeJS.Timeout | undefined;
+  let currentDetail = '';
+  let hasSubRow = false;
 
   const counter =
     typeof opts.index === 'number' && typeof opts.total === 'number'
@@ -134,10 +136,37 @@ function makeTaskHandle(args: TaskHandleArgs): TaskHandle {
     return parts.join(' ');
   }
 
+  function renderSub(): string {
+    // Just indent + dim. The caller owns the glyph (recipes use `›` for
+    // typed commands, `·` for assertions, etc. — keeping the logger
+    // glyph-free lets each recipe pick what reads best).
+    return `      ${c.dim(currentDetail)}`;
+  }
+
+  // TTY paint pass — repaints main row (+ optional sub-row) in place
+  // via \r + CSI clear-line. When `currentDetail` is set, takes two
+  // lines on screen; otherwise one.
+  function paint(glyph: string): void {
+    if (silent || done) return;
+    const main = renderRow(glyph);
+    if (currentDetail) {
+      if (hasSubRow) {
+        // Both rows live: move up to main row, repaint both.
+        out.write(`\x1b[1A${CLEAR_LINE}${main}\n${CLEAR_LINE}${renderSub()}`);
+      } else {
+        // First detail tick — extend layout to two rows.
+        out.write(`${CLEAR_LINE}${main}\n${renderSub()}`);
+        hasSubRow = true;
+      }
+    } else {
+      out.write(`${CLEAR_LINE}${main}`);
+    }
+  }
+
   function tick(): void {
     if (silent || done) return;
     const glyph = c.cyan(SPINNER_FRAMES[frame % SPINNER_FRAMES.length] ?? '');
-    out.write(`${CLEAR_LINE}${renderRow(glyph)}`);
+    paint(glyph);
     frame++;
   }
 
@@ -160,7 +189,13 @@ function makeTaskHandle(args: TaskHandleArgs): TaskHandle {
     if (timer) clearInterval(timer);
     if (silent) return;
     if (tty) {
-      out.write(`${CLEAR_LINE}${renderRow(finalGlyph)}\n`);
+      const main = renderRow(finalGlyph);
+      if (hasSubRow) {
+        // Move up to main row, repaint it final, then clear sub-row.
+        out.write(`\x1b[1A${CLEAR_LINE}${main}\n${CLEAR_LINE}\n`);
+      } else {
+        out.write(`${CLEAR_LINE}${main}\n`);
+      }
     } else {
       out.write(`${renderRow(finalGlyph)}\n`);
     }
@@ -179,6 +214,25 @@ function makeTaskHandle(args: TaskHandleArgs): TaskHandle {
     update(nextLabel) {
       if (nextLabel) label = nextLabel;
       if (tty) tick();
+    },
+    detail(line) {
+      if (silent || done) return;
+      currentDetail = line;
+      if (tty) {
+        // Repaint immediately so the user sees the sub-step land without
+        // waiting for the next spinner tick (80ms feels laggy on fast
+        // recipes).
+        const glyph = c.cyan(
+          SPINNER_FRAMES[frame % SPINNER_FRAMES.length] ?? '',
+        );
+        paint(glyph);
+      } else {
+        // Non-TTY: each detail is its own grep-able line. No glyph from
+        // the logger — caller's text appears verbatim under the
+        // counter-aligned indent.
+        const prefix = counter ? `${counter}       ` : '       ';
+        out.write(`${prefix}${c.dim(line)}\n`);
+      }
     },
     succeed(nextLabel) {
       if (nextLabel) label = nextLabel;

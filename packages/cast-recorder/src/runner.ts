@@ -25,6 +25,11 @@ export interface RunTapeOptions {
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly ptyFactory?: (opts: PtySpawnOptions) => Promise<PtyHandle>;
+  // Fires before each instruction runs. Recipe-asciinema uses this to
+  // surface typed commands as sub-progress on the parent task row
+  // (`ctx.task?.detail('› git switch master')`). Fires for every
+  // instruction; consumers filter (e.g. only render `send` / `sendLine`).
+  readonly onInstruction?: (instr: Instruction) => void;
 }
 
 export interface RecordResult {
@@ -92,6 +97,7 @@ export async function runInstructions(
   try {
     for (const instr of instructions) {
       await sleepFn(state.waitMs);
+      opts.onInstruction?.(instr);
       await runInstruction(instr, pty, state, sleepFn);
     }
     await sleepFn(state.waitMs);

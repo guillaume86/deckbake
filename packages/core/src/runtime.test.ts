@@ -51,6 +51,7 @@ function silentLogger(): Logger {
     section: vi.fn(),
     startTask: vi.fn(() => ({
       update: vi.fn(),
+      detail: vi.fn(),
       succeed: vi.fn(),
       fail: vi.fn(),
     })),

@@ -175,10 +175,31 @@ export function playwrightBdd(opts: PlaywrightBddOptions = {}): DeckbakePlugin {
       const mergedEnv = { ...opts.env, ...recipeEnv };
       const hasEnv = Object.keys(mergedEnv).length > 0;
 
+      const task = ctx.task;
       try {
         await ctx.exec(['/entrypoint.sh', tag], {
           via,
           ...(hasEnv ? { env: mergedEnv } : {}),
+          // Stream interesting lines from `npx playwright test` to the
+          // parent task's sub-row so the user sees per-scenario progress
+          // instead of a silent spinner for 30s+ runs.
+          ...(task
+            ? {
+                onStdout(line: string) {
+                  // Filter to lines the user actually wants to watch
+                  // tick by — running banner, per-scenario pass/fail
+                  // markers, gherkin step prefixes. Drop the noisy rest
+                  // (DEBUG, attachment paths, traceback frames).
+                  if (
+                    /^Running \d+/.test(line) ||
+                    /^\s*[›·✓✘]/.test(line) ||
+                    /^\s*[GWTA] /.test(line)
+                  ) {
+                    task.detail(`› ${line.trim()}`);
+                  }
+                },
+              }
+            : {}),
         });
       } finally {
         if (synth) await synth.cleanup();

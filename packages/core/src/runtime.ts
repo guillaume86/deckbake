@@ -143,8 +143,11 @@ export async function runBuild(
         skipped += 1;
         task.succeed(`${label} (dry-run)`);
       } else if (plugin.record) {
+        // Attach the task handle to the ctx so the recipe can surface
+        // sub-progress via `ctx.task?.detail('› current step')`.
+        const recipeCtx = withSlide(ctx, slide, task);
         try {
-          result = await plugin.record(slideCtx, recipe);
+          result = await plugin.record(recipeCtx, recipe);
           recorded += 1;
           task.succeed();
         } catch (err) {

@@ -6,7 +6,9 @@ import type { ExecOptions, ExecResult } from '@deckbake/core';
 // then, the duplication is cheaper than the abstraction (Hyrum's Law).
 export function runSpawn(
   cmd: readonly string[],
-  opts?: Pick<ExecOptions, 'cwd' | 'env' | 'stdin'>,
+  opts?: Pick<ExecOptions, 'cwd' | 'env' | 'stdin' | 'onStdout'> & {
+    readonly onStderr?: (line: string) => void;
+  },
 ): Promise<ExecResult> {
   return new Promise<ExecResult>((resolvePromise, reject) => {
     if (cmd.length === 0) {
@@ -28,15 +30,23 @@ export function runSpawn(
 
     let stdout = '';
     let stderr = '';
+    const outBuffer = lineBuffer(opts?.onStdout);
+    const errBuffer = lineBuffer(opts?.onStderr);
     child.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString('utf8');
+      const s = chunk.toString('utf8');
+      stdout += s;
+      outBuffer.push(s);
     });
     child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8');
+      const s = chunk.toString('utf8');
+      stderr += s;
+      errBuffer.push(s);
     });
 
     child.on('error', reject);
     child.on('close', (code) => {
+      outBuffer.flush();
+      errBuffer.flush();
       resolvePromise({ stdout, stderr, exitCode: code ?? 0 });
     });
 
@@ -50,6 +60,37 @@ export function runSpawn(
       child.stdin.end();
     }
   });
+}
+
+// Line-buffers an incoming stream and fires `onLine(line)` per
+// complete line (with trailing \r and \n stripped). On flush, the
+// remaining tail (no trailing newline) is emitted as one final line if
+// non-empty.
+function lineBuffer(onLine: ((line: string) => void) | undefined): {
+  push: (chunk: string) => void;
+  flush: () => void;
+} {
+  if (!onLine) {
+    return { push: () => {}, flush: () => {} };
+  }
+  let tail = '';
+  return {
+    push(chunk) {
+      tail += chunk;
+      let idx = tail.indexOf('\n');
+      while (idx !== -1) {
+        const line = tail.slice(0, idx).replace(/\r$/, '');
+        if (line) onLine(line);
+        tail = tail.slice(idx + 1);
+        idx = tail.indexOf('\n');
+      }
+    },
+    flush() {
+      const remainder = tail.replace(/\r$/, '');
+      if (remainder) onLine(remainder);
+      tail = '';
+    },
+  };
 }
 
 function buildEnv(

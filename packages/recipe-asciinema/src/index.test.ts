@@ -47,11 +47,21 @@ describe('recipe-asciinema', () => {
     expect(plugin.kind).toBe('asciinema');
   });
 
-  it('validate flags missing tape field', () => {
+  it('validate flags when neither tape nor inline is set', () => {
     const plugin = asciinema({ via: 'local:host' });
     const recipe: Recipe = { kind: 'asciinema', options: {} };
     const issues = plugin.validate?.(recipe, makeCtx(makeDeck())) ?? [];
-    expect(issues[0]).toMatch(/required string/);
+    expect(issues[0]).toMatch(/exactly one of \{tape, inline\}/);
+  });
+
+  it('validate flags when both tape and inline are set', () => {
+    const plugin = asciinema({ via: 'local:host' });
+    const recipe: Recipe = {
+      kind: 'asciinema',
+      options: { tape: 'hello.sh', inline: 'echo hi' },
+    };
+    const issues = plugin.validate?.(recipe, makeCtx(makeDeck())) ?? [];
+    expect(issues[0]).toMatch(/exactly one of \{tape, inline\}/);
   });
 
   it('validate flags missing tape file', () => {
@@ -78,6 +88,16 @@ describe('recipe-asciinema', () => {
       options: { tape: 'hello.sh' },
     };
     const issues = plugin.validate?.(recipe, makeCtx(deck)) ?? [];
+    expect(issues).toEqual([]);
+  });
+
+  it('validate passes when inline content is set', () => {
+    const plugin = asciinema({ via: 'local:host' });
+    const recipe: Recipe = {
+      kind: 'asciinema',
+      options: { inline: 'echo hi\n#$ wait 200\n' },
+    };
+    const issues = plugin.validate?.(recipe, makeCtx(makeDeck())) ?? [];
     expect(issues).toEqual([]);
   });
 });

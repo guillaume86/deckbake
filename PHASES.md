@@ -274,7 +274,8 @@ three artifact types in one build.
 
 ## Phase 4 — Capability model + path/output unification
 
-**Status**: not started.
+**Status**: shipped (`2c7e90c`, `75d1cd8`, `a7c4fe1` on branch
+`redesign/ux-first`, merged via `a32096e`).
 
 **Goal**: every plugin declares what it provides/requires; core
 validates at `configResolved` before any `record()` runs; outputs land
@@ -341,7 +342,8 @@ Phase 10.
 
 ## Phase 5 — Addons-driven loading + `@deckbake/recipe-node-script`
 
-**Status**: not started.
+**Status**: shipped (`85f0b09`, `c5d42ea` on branch
+`redesign/ux-first`, merged via `a32096e`).
 
 **Goal**: a Slidev project with just `package.json` + `slides.md` (no
 `deckbake.config.ts`) runs `deckbake build` successfully when all
@@ -405,7 +407,8 @@ against the implicit local driver.
 
 ## Phase 6 — CLI: `deckbake init` / `add` / `remove`
 
-**Status**: not started.
+**Status**: shipped (`668d848` on branch `redesign/ux-first`,
+merged via `a32096e`).
 
 **Goal**: a consumer can adopt deckbake into an existing Slidev
 project with `pnpm dlx deckbake init`, and extend it with new
@@ -559,7 +562,12 @@ Debian + apt's asciinema v2 + the unmaintained `asciinema-automation==0.2.2`.
 
 ## Phase 8 — `create-deckbake` + examples restructure
 
-**Status**: not started.
+**Status**: shipped (`389dd29`, `ea15e75` on branch
+`redesign/ux-first`, merged via `a32096e`). Note: the
+walking-skeleton restructure landed early as part of Phase 4
+(`75d1cd8`) because it was entangled with the path-default changes;
+Phase 8 contributed the new `create-deckbake` package and the
+multi-recipe restructure.
 
 **Goal**: `pnpm create deckbake <dir>` scaffolds a fresh
 Slidev+deckbake project in one command; the in-repo `examples/*`

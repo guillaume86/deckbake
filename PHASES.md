@@ -648,8 +648,9 @@ inversion).
 
 ## Phase 10 — `recipe-playwright-bdd` proper redesign
 
-**Status**: design locked; implementation in progress on branch
-`phase-10-playwright-bdd-redesign`.
+**Status**: shipped (branch `phase-10-playwright-bdd-redesign`,
+commits `6d8e3f0`..`732e43b`). Gated multi-recipe e2e
+(`DECKBAKE_E2E=1 pnpm test:e2e:multi`) green.
 
 **Goal**: a properly delimited `@deckbake/recipe-playwright-bdd` whose
 plugin / consumer / driver boundaries are clearly drawn — what the

@@ -606,7 +606,24 @@ migrate to the project-root model from [UX.md](UX.md).
 
 ## Phase 9 — Mpleo-demos migration
 
-**Status**: not started.
+**Status**: partial. Migration shipped in the mpleo-demos sibling
+repo (16 commits on its new orphan `main`; `legacy/main` preserved).
+Asciinema 2/2 + sqlcmd 1/4 recipes green end-to-end against the
+migrated stack. Playwright-bdd 2/2 + sqlcmd 3/4 downstream blocked
+on one outstanding gap: the auto-generated playwright service
+override doesn't pass host env vars (e.g. `MPLEO_SA_PASSWORD`) to
+the runner; documented workaround is per-recipe `env:` blocks in
+the consumer's slides.md. Iteration surfaced two deckbake-side
+fixes that shipped on deckbake `main`:
+- `feat(cli): skip install when package is already resolvable`
+  (`8ff70cf`) — lets file: deps + unpublished workspaces dogfood
+  the CLI; the consumer's package.json file: links resolve before
+  install runs.
+- `fix(recipe-playwright-bdd): bump bundled image base v1.49.0 →
+  v1.60.0` (`580db5e`) — the recipe's `@playwright/test`
+  peerDependency was already `^1.60.0` but the Dockerfile pinned
+  the old base, so playwright printed its "update the docker
+  image" banner instead of running tests.
 
 **Goal**: the canonical consumer (see USECASES.md) uses deckbake; its
 `runner/` directory is deleted; the project lives at its repo root as

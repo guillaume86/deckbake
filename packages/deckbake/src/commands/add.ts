@@ -20,6 +20,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { addAddon } from '../headmatter.js';
 import { commandsFor, detectPm } from '../pm.js';
+import { scaffoldPlaywrightBdd } from './scaffold-playwright-bdd.js';
 
 export interface AddOptions {
   readonly projectDir: string;
@@ -49,6 +50,16 @@ interface PluginMetadata {
 const FIRST_PARTY_DRIVER_FOR_CAPABILITY: Record<string, string> = {
   exec: '@deckbake/driver-local',
   'interactive-shell': '@deckbake/driver-local',
+  // Phase 10: recipe-playwright-bdd requires compose-shaped overrides;
+  // only driver-compose provides them today. Triggers a recursive add.
+  'compose-overrides': '@deckbake/driver-compose',
+};
+
+// Packages with bespoke post-install scaffolding beyond what the generic
+// add() flow does. Each handler owns its own slides.md / package.json /
+// disk edits and overrides the default example-slide path.
+const SPECIAL_SCAFFOLDS: Record<string, true> = {
+  '@deckbake/recipe-playwright-bdd': true,
 };
 
 const SHORT_PREFIXES = ['@deckbake/recipe-', '@deckbake/driver-'] as const;
@@ -209,8 +220,11 @@ export async function runAdd(opts: AddOptions): Promise<AddResult> {
     );
   }
 
-  // Wire into slides.md for recipes.
-  if (metadata.kind != null && metadata.kind !== '') {
+  const special = SPECIAL_SCAFFOLDS[pkgName] === true;
+
+  // Wire into slides.md for recipes (generic path; specials handle their
+  // own slides.md edits below).
+  if (!special && metadata.kind != null && metadata.kind !== '') {
     const r = await addAddon(opts.deckPath, pkgName);
     if (r.changed) log(opts, `==> added '${pkgName}' to slides.md addons:`);
   }
@@ -250,10 +264,27 @@ export async function runAdd(opts: AddOptions): Promise<AddResult> {
     );
   }
 
-  // Example slide.
-  if (opts.withExample && metadata.kind != null && metadata.kind !== '') {
+  // Example slide (generic path).
+  if (
+    !special &&
+    opts.withExample &&
+    metadata.kind != null &&
+    metadata.kind !== ''
+  ) {
     await appendExampleSlide(opts.deckPath, metadata.kind);
     log(opts, `==> appended an example '${metadata.kind}' slide to the deck`);
+  }
+
+  // Special-scaffold handlers — recipe-specific post-install setup that
+  // goes beyond the generic add flow. They own their slides.md addon
+  // and example slide edits.
+  if (pkgName === '@deckbake/recipe-playwright-bdd') {
+    await scaffoldPlaywrightBdd({
+      projectDir: opts.projectDir,
+      deckPath: opts.deckPath,
+      withExample: opts.withExample,
+      ...(opts.silent !== undefined ? { silent: opts.silent } : {}),
+    });
   }
 
   return {

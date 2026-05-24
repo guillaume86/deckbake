@@ -272,214 +272,221 @@ three artifact types in one build.
   abstraction" rule from Phase 6 "Notes", it does not get extracted
   into a shared `@deckbake/runner-playwright` package yet.
 
-## Phase 4 — Plugin/consumer boundary cleanup
+## Phase 4 — Capability model + path/output unification
 
 **Status**: not started.
 
-**Goal**: stop leaking plugin internals into the consumer's Dockerfile
-and compose.yaml. A consumer who adopts `recipe-asciinema` (or
-`recipe-playwright-bdd`, or `recipe-sqlcmd`) should not have to encode
-the recorder's `PS1` requirements, pin the right pip package, or
-remember which env vars neutralise pagers. Today, they do.
+**Goal**: every plugin declares what it provides/requires; core
+validates at `configResolved` before any `record()` runs; outputs land
+in `public/deckbake/` regardless of recipe kind; inputs come from
+`recipes/` regardless of recipe kind.
 
-**The issues, concretely**:
-
-The walking-skeleton's
-[Dockerfile](examples/walking-skeleton/Dockerfile) was supposed to be
-the consumer's file. Look at what is actually in it:
-
-- `apt install asciinema python3 python3-pip` + `pip install
-  asciinema-automation==0.2.2` — the recording stack itself. Pure
-  recipe-asciinema concern.
-- `PS1='\n>>> '`, `PS2`, `HISTFILE=/dev/null`, `unset PROMPT_COMMAND` —
-  exists *only* because `asciinema-automation`'s expect-loop hardcodes
-  this prompt shape. Pure plugin contract.
-- `PAGER=cat`, `GIT_PAGER=cat`, `LESS=FRX` — neutralising pagers
-  because asciinema-automation hangs on a TTY pager. Pure plugin
-  contract.
-- `TERM=xterm-256color`, `COLORTERM=truecolor` — recorder terminal
-  env, not the application's.
-- `corepack enable && corepack prepare pnpm@11.1.3`, recursive
-  `node_modules` cleanup, `pnpm install --frozen-lockfile` — deckbake
-  workspace plumbing, not consumer-shaped.
-
-The smoking gun: [examples/multi-recipe/recorder/Dockerfile](examples/multi-recipe/recorder/Dockerfile)
-opens with `# Recorder image — lifted from
-examples/walking-skeleton/Dockerfile.` Two examples, two near-identical
-Dockerfiles, because there is no plugin-provided primitive. Every new
-consumer copies again or gets it subtly wrong.
-
-A second instance of the same leak: the `mounts:` table in
-[deckbake.compose.config.ts](examples/walking-skeleton/deckbake.compose.config.ts)
-**must mirror** `volumes:` in
-[compose.yaml](examples/walking-skeleton/compose.yaml). Two files, one
-shared truth, no tool checking. The plugin contract says "tapes live
-under `<deck.dir>/<tapesDir>`" — the consumer translates that into a
-bind-mount AND a `mounts:` entry by hand. A typo silently records
-nothing (the Phase 2 "runtime guarantees artifact parent dir exists"
-guarantee was added precisely because asciinema-automation exits 0 in
-that case).
-
-A third: every recipe-using container needs deckbake itself installed
-somehow. The walking-skeleton handles this by bind-mounting the entire
-workspace and running `pnpm install` inside the container build. A
-real consumer would not want that shape, but there is no other
-documented option.
-
-**What "fixed" looks like**:
-
-- A consumer wires up what they own (their app, their CLI tools, their
-  service stack). The plugin owns the rest.
-- When a consumer's deployment is out of sync with a plugin's
-  expectations (missing mount, wrong volume target, wrong base image),
-  the failure mode is loud and early — not "asciinema-automation
-  silently exits 0 because the dir was missing."
-- A plugin update can change recording internals (Phase 7's asciinema
-  port being the obvious case) without requiring a coordinated edit
-  across every consumer's Dockerfile.
-
-**Open design questions** (do not lock in yet):
-
-- **Where does the plugin-provided container surface live?**
-  Candidates: a published base image
-  (`ghcr.io/deckbake/recipe-asciinema:debian-v2`), a Dockerfile
-  fragment shipped in the package and `COPY --from=`'d, an on-the-fly
-  image built by `driver-compose`. Each has trade-offs (publishing
-  pipeline, base-image lock-in, build-time cost).
-- **How does the plugin declare its compose requirements?** Possible
-  shapes: plugin returns a manifest from `configResolved` (e.g.
-  `{ requires: [{ host: 'tapes', container: '<workdir>/tapes' }] }`)
-  and `driver-compose` asserts at `buildStart`. Or a plugin-side
-  rewriter against a compose template. Or no codified contract —
-  `deckbake doctor` reads both files and diffs.
-- **How does the consumer extend the plugin-provided container?**
-  If the consumer needs their CLI / psql / their app-specific tools
-  inside the recording shell, the obvious shape is `FROM
-  <plugin-image>` — but that locks them into the plugin's base distro
-  choice, which may conflict with their app stack.
-- **What is still genuinely consumer-owned?** Almost certainly: their
-  app container, their DB container, project-specific bind-mounts,
-  app-level env. Maybe: choice of recorder base distro. Probably not:
-  any of the bash/PS1/pager/asciinema-pin lines.
-- **Does this phase block on Phase 7?** Some leaks (the bash-expect
-  lines, the python pin) literally disappear when asciinema-automation
-  is replaced by the Node port. Worth deciding whether to do the
-  abstraction work against the current Python toolchain or wait for
-  the cleaner Node-port surface.
-
-**Forcing function**: USECASES.md describes the canonical first
-consumer's setup. Before locking any design here, diff a draft against
-mpleo-demos's actual Dockerfile and compose.yaml. If the abstraction
-makes their setup *worse* or requires them to fight it, the
-abstraction is wrong.
-
-**Notes**:
-- Standing project rule (CLAUDE.md, Phase 6 "Notes"): "wait for the
-  second consumer before abstracting." Walking-skeleton, multi-recipe,
-  and mpleo-demos already produce three near-identical Dockerfiles —
-  that is the second-consumer signal that justifies this phase. But it
-  is still easy to invent a four-layer plugin-image registry no
-  consumer actually wanted; stay close to the leak you're fixing.
-- Phase 6 (mpleo-demos migration) is the real integration test for
-  whatever lands here. If this phase makes that migration harder, it
-  is wrong.
-
-## Phase 5 — CLI scaffolding (`new` / `init` / `add`)
-
-**Status**: not started.
-
-**Goal**: a consumer can bootstrap a deckbake project (or add deckbake
-to an existing Slidev deck, or add a recipe to an existing deckbake
-project) without copying the walking-skeleton by hand and reading
-PHASES.md.
-
-**Commands sketched (not yet specified)**:
-
-- `deckbake new <dir>` — scaffold a fresh project: `package.json`,
-  `deckbake.config.ts`, `slides/slides.md`, a chosen driver + at least
-  one recipe, build/dev scripts. Includes whatever plugin-provided
-  container surface lands in Phase 4.
-- `deckbake init` — additive variant: run inside an existing Slidev
-  deck, write `deckbake.config.ts`, patch `slides.md`'s `addons:`
-  headmatter, add deckbake deps. Don't clobber anything the consumer
-  already has.
-- `deckbake add <plugin>` — extend an existing deckbake project with
-  another recipe (e.g. `deckbake add recipe-playwright-bdd`): install
-  the package, append to `deckbake.config.ts` `plugins:`, append to
-  `slides.md` `addons:`, scaffold any required plugin assets.
-
-**The motivating problem**:
-
-Today, someone who wants to use deckbake reads PHASES.md, opens the
-walking-skeleton, and copies four files by hand:
-
-- `package.json` (correct deps, correct scripts)
-- `deckbake.config.ts` (correct driver, correct recipe, correct `via:`
-  strings)
-- `slides/slides.md` (correct `addons:` headmatter — easy to miss, and
-  Slidev fails silently if you do)
-- `Dockerfile` + `compose.yaml` (the leaky-abstraction concerns from
-  Phase 4)
-
-CLAUDE.md flags an unavoidable duplication: "a consumer deck lists
-each recipe plugin twice — once in `slides.md` headmatter `addons:`
-and once in `deckbake.config.ts` `plugins:`." That paper-cut is
-exactly what `add` would neutralise: name the plugin once, the CLI
-edits both files.
-
-**Open design questions** (do not lock in yet):
-
-- **Ordering vs Phase 4**: this phase intentionally lands after
-  Phase 4 because the scaffolder's output is only as good as the
-  underlying abstraction. If `new` is built against today's
-  Dockerfile, it codifies the leak. If Phase 4 changes the surface,
-  `new` is rewritten.
-- **`init` vs `new`**: one command with a flag, or two distinct
-  commands? mpleo-demos's case is `init` (working Slidev deck, adopt
-  deckbake incrementally). A fresh consumer is `new`. Worth checking
-  whether they diverge enough to warrant two commands.
-- **Config-file editing**: AST-editing `deckbake.config.ts` and
-  `slides.md` frontmatter is doable but fragile (user comments,
-  formatting). Two camps: format-preserving edits, or "regenerate
-  from a manifest the user keeps."
-- **What does `add` scaffold beyond the package?**
-  `recipe-playwright-bdd` needs a `features/` dir and a runner image.
-  `recipe-sqlcmd` needs a SQL dir. Should `add` scaffold these, or
-  stop at package install + config wiring?
-- **Interactivity**: prompt for missing choices (driver: local/compose?
-  recipes: which subset?) or fully flag-driven? Slidev's own
-  scaffolder is prompt-driven; staying consistent is probably right.
-
-**Notes**:
-- This phase is the "polish for v0.1.0 ship" complement to Phase 6.
-  If Phase 6 succeeds, the bare consumer story is "follow a 5-step
-  doc and copy-paste"; this phase moves it to "run one command."
-- `add` is optional for v0.1.0 if it complicates things. `new` +
-  `init` are the floor.
-
-## Phase 6 — Mpleo-demos migration
-
-**Goal**: the canonical consumer (see USECASES.md) uses deckbake; its
-`runner/` directory is deleted.
+This phase is the foundation for the UX rework documented in
+[UX.md](UX.md), [BUILD-MODEL.md](BUILD-MODEL.md), and [AUDIT.md](AUDIT.md).
+It supersedes the old Phase 4 ("Plugin/consumer boundary cleanup") —
+the remaining boundary concerns specific to playwright-bdd move to
+Phase 10.
 
 **Done when**:
-- The consumer's `runner/` directory is gone (~1500 LoC deleted)
-- A sibling workspace package (e.g. `packages/bdd-steps/`) holds the
-  project-specific Gherkin step impls
-- The consumer's `slides/components/` is gone; components now come
-  transitively from `@deckbake/recipe-*`
-- All ~10 recipes in the consumer's `slides.md` build green
-- Timing summary parity with the existing runner (per-chapter +
-  per-kind + total)
-- The consumer's Slidev bumps to the major deckbake targets
-  (`^52.0.0`) as part of this work
+- Each first-party recipe and driver package has a `deckbake:` field
+  in `package.json` containing `kind`, `factory`, `autoWire`, and (for
+  recipes) `requires.capabilities` or (for drivers) `provides`.
+  Capability matrix matches [AUDIT.md](AUDIT.md)'s summary.
+- Core has a ~30-line capability validator called from
+  `configResolved`. On a missing capability it throws with a clear
+  message naming the recipe and the missing capability (e.g.
+  `"recipe-asciinema needs 'interactive-shell'; no registered driver
+  provides it"`).
+- `parser.ts publicDir` default is `'public'` (was `'slides/public'`).
+- `ARTIFACT_DEFAULTS.subdir` for `recipe-asciinema`, `recipe-sqlcmd`,
+  `recipe-playwright-bdd` is `'deckbake'` (was `'casts'`, `'sql'`,
+  `'videos'`).
+- `recipe-asciinema` accepts an `inline:` option alongside `tape:`,
+  with exactly-one-of validation, mirroring sqlcmd's
+  `inline:`/`file:` shape.
+- `recipe-asciinema.tapesDir` default is `'recipes'` (was `'tapes'`).
+- `recipe-sqlcmd.queriesDir` default is `'recipes'` (was `'queries'`).
+- `recipe-playwright-bdd` path defaults are NOT changed in this phase
+  — they're entangled with the redesign in Phase 10.
+- `driver-local` publishes `interactiveShellPrefix: []` on its
+  service handle (was unset).
+- `examples/walking-skeleton` builds end-to-end with the new defaults.
+  Still uses an explicit `deckbake.config.ts` — addons-driven loading
+  lands in Phase 5.
+- Unit tests cover the capability validator: missing capability,
+  unknown capability name, multi-driver providers.
+
+**Decisions that bind forward**:
+- **Capabilities live in package.json metadata, not in runtime types.**
+  `ServiceHandle` stays a free-form bag; the validator works off the
+  declarations. Lets us add capabilities without touching
+  `@deckbake/core`'s TS types.
+- **Two-string capability vocabulary**: `exec` (universal) and
+  `interactive-shell`. New strings emerge only when a real recipe needs
+  one. CLAUDE.md's "resist over-designing" applies here.
+- **Recipes only `require`; drivers only `provide`.** No symmetric
+  `requires.driver` field. A future driver that publishes the same
+  capabilities should drop in transparently.
+- **`recipe-playwright-bdd` capability declaration is provisional**
+  (`["exec"]`). Phase 10 revisits if the redesign surfaces a missing
+  capability name.
 
 **Notes**:
-- This phase is the real integration test. Bugs surfaced here become
-  deckbake bugs, not consumer bugs.
-- Stop here for v0.1.0. Consider extracting any reusable BDD helpers
-  into a `@deckbake/bdd-helpers` package only after a *second* consumer
-  appears — premature abstraction is the bigger risk.
+- This phase is the foundation. Subsequent phases depend on the
+  capability metadata being in place — addons-driven loading needs to
+  validate after loading; the CLI's `add` needs to consult metadata to
+  decide whether to autowire.
+- Walking-skeleton's `deckbake.config.ts` stays in this phase for
+  parity with the existing test surface. It only goes away in Phase 5.
+
+## Phase 5 — Addons-driven loading + `@deckbake/recipe-node-script`
+
+**Status**: not started.
+
+**Goal**: a Slidev project with just `package.json` + `slides.md` (no
+`deckbake.config.ts`) runs `deckbake build` successfully when all
+recipes auto-wire. The default recipe (`node-script`) exists and works
+against the implicit local driver.
+
+**Done when**:
+- Core's runtime reads `deck.headmatter.addons` and dynamically imports
+  each entry's default export. For each, it reads the imported
+  package's `deckbake:` metadata. If `autoWire: true`, it calls the
+  factory with no options and registers the result. If the same
+  package is already explicitly registered in `config.plugins:`, the
+  addons-driven load is skipped (explicit wins).
+- The CLI no longer treats missing `deckbake.config.ts` as fatal.
+  When absent, core synthesises an empty config and proceeds through
+  the addons-driven loading path.
+- A package in `addons:` but absent from `package.json deps` is a hard
+  error (module resolution fails); the failure is annotated with the
+  offending addon name and a hint to `pnpm install`.
+- The implicit local driver is registered automatically when no driver
+  appears anywhere (config or addons-driven). The moment any driver is
+  registered explicitly or auto-wired, the implicit local is dropped.
+- New package `@deckbake/recipe-node-script` ships:
+  - Plugin: `kind: 'node-script'`,
+    `requires.capabilities: ["exec"]`, `autoWire: true`.
+  - Options: `{ via?, scriptsDir?, script | inline }` with
+    exactly-one-of validation.
+  - `record()` captures stdout (ANSI preserved) into
+    `public/deckbake/<slugified-title>.txt`.
+  - Vue component `<ScriptOutput>` uses `anser` (or equivalent) to
+    render ANSI as a styled monospace block.
+  - Unit tests cover plain output, ANSI-decorated output, inline
+    content, exactly-one-of validation.
+- `examples/walking-skeleton` removes its `deckbake.config.ts`. The
+  deck builds via addons-only. Existing tests pass against the new
+  shape.
+
+**Decisions that bind forward**:
+- **`addons:` is the single activation list.** Slidev reads it for
+  component registration; deckbake reads it for plugin loading. Single
+  declaration site per recipe.
+- **A dep in package.json that's not in `addons:` is silently
+  ignored.** Consumers can install a recipe to evaluate it, then
+  activate by editing `addons:`. (See UX.md "Plugin discovery +
+  metadata".)
+- **node-script is the default recipe.** Subsequent CLI surface
+  (`init`) defaults to wiring it. New consumers see a working slide on
+  first build with zero config beyond the addon line.
+- **`<ScriptOutput>` component lives in
+  `@deckbake/recipe-node-script/components/`**, auto-registered as a
+  Slidev addon. Same shape as `<AsciinemaCast>` / `<SqlResult>` /
+  `<BrowserCast>`.
+
+**Notes**:
+- Phase 5 is the moment the "shadcn-like minimal project" UX becomes
+  real. Watch the walking-skeleton's diff closely — this is the first
+  time a consumer can have a working deckbake project with one less
+  file than today.
+- The recipe takes `anser` (or chosen equivalent) as a direct dep.
+  Swap is package-local if a better ANSI library appears later.
+
+## Phase 6 — CLI: `deckbake init` / `add` / `remove`
+
+**Status**: not started.
+
+**Goal**: a consumer can adopt deckbake into an existing Slidev
+project with `pnpm dlx deckbake init`, and extend it with new
+recipes/drivers via `deckbake add` / `deckbake remove`. Hand-editing
+`slides.md` headmatter or `package.json` becomes optional, not
+required.
+
+**Done when**:
+- `deckbake add <name>`:
+  - Resolves short name (`asciinema` → `@deckbake/recipe-asciinema`,
+    falls back to `@deckbake/driver-asciinema`, then errors).
+  - Detects the package manager via `npm_config_user_agent` (falls
+    back to lockfile detection).
+  - Installs the package via the detected PM.
+  - Reads the package's `deckbake:` metadata.
+  - If recipe (`kind != null`): appends the package name to
+    `slides.md` headmatter `addons:` (YAML-aware edit; preserves
+    surrounding formatting).
+  - If driver: skips the slides.md edit.
+  - Validates `requires.capabilities` against currently-registered
+    drivers (counting both explicit and auto-wired). If a required
+    capability is unmet, recursively runs `deckbake add` for a
+    first-party driver that provides it. If no first-party driver
+    matches, errors with a clear message.
+  - If `autoWire: false`: creates `deckbake.config.ts` from a minimal
+    template if absent, then appends the package's `configHint` (from
+    `deckbake:` metadata) as a commented-out plugin entry inside
+    `plugins:`.
+  - Unless `--no-example`, appends an example slide demoing the
+    recipe. The example is sourced from the installed package (e.g.
+    `<pkg>/example.md` or a slide-generator function exported from
+    the plugin).
+- `deckbake remove <name>` reverses all of the above:
+  - Uninstalls via the detected PM.
+  - Removes the addon entry from `slides.md`.
+  - Removes the commented-out block from `deckbake.config.ts` if
+    present (string-match against the recorded `configHint`).
+  - Removes the example slide if still recognisable; warns otherwise.
+- `deckbake init`:
+  - Refuses to run in a non-Slidev folder (missing `slides.md` or
+    `@slidev/cli` not in deps). Error message points the consumer to
+    `pnpm create deckbake`.
+  - Internally calls `deckbake add node-script` for the recipe
+    wiring.
+  - Adds a `scripts.build:deck` entry to `package.json`.
+  - Rewrites `scripts.build` to `deckbake build && slidev build` iff
+    the existing value is exactly `slidev build` (else prints a note).
+  - Appends `public/deckbake/` to `.gitignore`.
+- Integration tests cover `init` in a fresh Slidev project, `add` for
+  each first-party recipe/driver, `remove` for each. Tests spawn the
+  built CLI against a fixture project and assert on the resulting file
+  tree.
+- The walking-skeleton example can be reproduced by:
+  `pnpm create slidev test-deck && cd test-deck && pnpm dlx deckbake init`.
+
+**Decisions that bind forward**:
+- **No AST edits to `deckbake.config.ts`.** The CLI only appends
+  commented-out blocks at a well-known marker. The user uncomments /
+  customises. `remove` matches the same marker to reverse.
+  Conservative, reliable, survives any consumer comments / unusual
+  formatting in the file.
+- **`slides.md` headmatter edits are YAML-aware** (using a YAML
+  parser, not regex). Only the headmatter `addons:` field is
+  modified; the body and other headmatter keys are preserved verbatim.
+- **Example slides ship from the recipe package itself.** The CLI
+  reads `example.md` (or a similar exported template) from the
+  installed package. Recipes that don't ship an example skip the
+  slide-append step.
+- **First-party short-name resolution order**:
+  `@deckbake/recipe-<name>` → `@deckbake/driver-<name>` → error.
+  Documented in `deckbake add --help`. Third-party plugins must use
+  the full package name.
+
+**Notes**:
+- This phase is the "shadcn moment" — adding a recipe becomes one
+  command. Watch for paper-cuts in the `add` flow (PM detection on
+  Windows, slides.md without trailing newline, etc.) — those are the
+  details that determine whether v0.1.0 feels polished.
+- `init` is intentionally just `add node-script` plus a couple of
+  scaffolding steps. Keep that internal call-shape so behaviour stays
+  consistent.
 
 ## Phase 7 — Port asciinema-automation to Node
 
@@ -534,9 +541,9 @@ Debian + apt's asciinema v2 + the unmaintained `asciinema-automation==0.2.2`.
   needs the same, promote then.
 - **node-pty's Linux build needs python3 + build-essential**: 1.x ships
   no Linux prebuild and falls back to node-gyp. Build-time only —
-  doesn't leak into runtime. The Phase 4 plugin-image story should
-  consider shipping a prebuilt recorder image so consumers don't pay
-  this build cost.
+  doesn't leak into runtime. Phase 10 (playwright-bdd redesign) is the
+  natural place to consider shipping prebuilt recorder images so
+  consumers don't pay this build cost.
 - **No echo-disable / no-echo-wait directive yet**: per-char "type then
   wait for echo" matches pexpect's default. Tapes that disable echo
   (`stty -echo`) must use `#$ sendcharacter` (raw, no echo wait), same
@@ -546,6 +553,141 @@ Debian + apt's asciinema v2 + the unmaintained `asciinema-automation==0.2.2`.
 - Tape DSL is preserved verbatim — existing mpleo-demos and
   walking-skeleton tapes work without edits.
 - The Dockerfile leaks (PS1='\n>>> ', PAGER neutralisation,
-  asciinema-automation pin) called out in Phase 4 are *gone for
-  recipe-asciinema*. Phase 4's remaining work is now about consumer
-  image discovery, not undoing this one plugin's expect-loop quirks.
+  asciinema-automation pin) called out in the *old* Phase 4 are gone
+  for recipe-asciinema. What remains of "plugin-owned container
+  surface" concerns is playwright-specific and lives in Phase 10.
+
+## Phase 8 — `create-deckbake` + examples restructure
+
+**Status**: not started.
+
+**Goal**: `pnpm create deckbake <dir>` scaffolds a fresh
+Slidev+deckbake project in one command; the in-repo `examples/*`
+migrate to the project-root model from [UX.md](UX.md).
+
+**Done when**:
+- New package `create-deckbake`:
+  - Bin: `create-deckbake` (so `pnpm create deckbake X` resolves via
+    npm's `create-X` convention).
+  - Wraps `pnpm create slidev@latest <dir>` (or detected PM
+    equivalent).
+  - `cd`s into the result; runs `deckbake init`.
+  - Total surface: ~50 LoC of orchestration plus a small CLI for
+    `--help` and `--<flag>` passthrough to `create-slidev`.
+- `examples/walking-skeleton/` restructured:
+  - Slidev project lives at the example root (no `slides/`
+    subfolder).
+  - No `deckbake.config.ts` (auto-wired via `addons:`).
+  - Inputs in `recipes/`; outputs in `public/deckbake/`.
+  - `verify.sh` updated for the new layout.
+- `examples/multi-recipe/` restructured similarly. The container /
+  runner image work that lives there stays as project-specific
+  fixtures.
+- Top-level `slides/` directory at the repo root is deleted (it was
+  just an artefact dump from earlier phases).
+- The integration tests for `init` / `add` / `remove` (Phase 6) run
+  against the restructured walking-skeleton.
+
+**Notes**:
+- This is the v0.1.0 quality bar. Once these flows work, an external
+  user can `pnpm create deckbake my-deck && cd my-deck && pnpm dev`
+  and have a working deck.
+- Restructuring examples is mostly file moves and one-line config
+  edits. Watch for hidden assumptions about `slides/slides.md` paths
+  in tests or `verify.sh`.
+
+## Phase 9 — Mpleo-demos migration
+
+**Status**: not started.
+
+**Goal**: the canonical consumer (see USECASES.md) uses deckbake; its
+`runner/` directory is deleted; the project lives at its repo root as
+a Slidev+deckbake project (not the current "Slidev as subfolder"
+inversion).
+
+**Done when**:
+- `mpleo-demos/runner/` is gone (~1500 LoC deleted).
+- mpleo-demos's slides live at the repo root, not in a `slides/`
+  subfolder.
+- Project-specific Gherkin step impls live in a sibling workspace
+  package (likely `bdd-steps/`), or co-located in `recipes/steps/`
+  per Phase 10's redesign — whichever lands first.
+- `mpleo-demos/slides/components/` is gone; Vue components come
+  transitively from `@deckbake/recipe-*` packages. Project-specific
+  extras (like `AsciinemaCastPicker.vue`) live in the deck-root
+  `components/` folder, picked up by Slidev directly.
+- All ~10 recipes in mpleo-demos's `slides.md` build green. The
+  playwright-bdd slides use whatever shape Phase 10 lands — or stay on
+  the provisional Phase-4 shape (path-pair config) if Phase 10 hasn't
+  run yet.
+- Timing summary parity with the existing runner (per-chapter +
+  per-kind + total).
+- mpleo-demos's Slidev dependency bumps to the major deckbake target
+  (`^52.0.0`) as part of this work.
+- Existing PS1 launcher scripts (`scripts/record-*.ps1`) are gone;
+  `pnpm deckbake build` replaces them. `scripts/record-all.ps1`
+  collapses to `pnpm build:deck`.
+
+**Notes**:
+- This phase is the real integration test. Bugs surfaced here become
+  deckbake bugs, not consumer bugs.
+- Stop here for v0.1.0. Consider extracting any reusable BDD helpers
+  into a `@deckbake/bdd-helpers` package only after a *second*
+  consumer appears — premature abstraction is the bigger risk.
+- The migration may surface forcing pressure for Phase 10
+  (playwright-bdd redesign). Don't block on it: migrate with the
+  provisional shape, refine in Phase 10.
+
+## Phase 10 — `recipe-playwright-bdd` proper redesign
+
+**Status**: not started. Intentionally deferred until after the
+mpleo-demos migration validates the recipe's contract end-to-end.
+
+**Goal**: a properly delimited `@deckbake/recipe-playwright-bdd` whose
+plugin / consumer / driver boundaries are clearly drawn — what the
+recipe owns, what the consumer brings, what the driver provides.
+
+**Open design questions**:
+- **Path mapping.** Keep `PathPair` (recipe-owned) or push to a new
+  driver capability so the recipe just emits host paths?
+- **Runner image.** Does the recipe ship a base Dockerfile / image
+  fragment that consumers extend (`FROM
+  ghcr.io/deckbake/playwright-runner:N`), or stay fully
+  consumer-supplied?
+- **BDD step library hosting.** Does `deckbake add playwright-bdd`
+  scaffold a `recipes/steps/` folder with a starter step? Or is that
+  consumer-config?
+- **Path defaults.** Should `features:` merge into `recipes/` with the
+  `.feature` extension (like other recipe inputs)? Where do `.ts`
+  step files live then?
+- **Capability declarations.** Is `["exec"]` honest, or are we hiding
+  complexity (e.g. a `bind-mount-translation` capability) that the
+  model should name?
+- **Reserved env prefix.** Does the `DECKBAKE_*` convention scale to
+  multiple recipes, or do we collide?
+
+**Forcing function**: USECASES.md describes the canonical first
+consumer's playwright setup. Before locking any design here, diff a
+draft against mpleo-demos's actual `playwright/` package + compose
+service. If the abstraction makes their setup *worse* or requires them
+to fight it, the abstraction is wrong.
+
+**Done when**:
+- Open design questions have answers documented in BUILD-MODEL.md or
+  a sibling doc.
+- `recipe-playwright-bdd` is updated to match. Capability declarations
+  revisited if needed.
+- If a runner image lands, it ships with documented extension points
+  and consumer migration notes.
+- mpleo-demos's playwright slides migrate to the new shape.
+
+**Notes**:
+- This phase is the "wait for the second consumer" moment for the
+  playwright recipe specifically. The old Phase 4 ("Plugin/consumer
+  boundary cleanup") concerns about Dockerfile / compose leaks live
+  here — most leaks evaporated when Phase 7 ported asciinema-automation
+  to Node; what's left is playwright-specific.
+- If a real second playwright consumer hasn't surfaced by the time
+  this phase opens, defer it further. The provisional shape from
+  Phase 4 + the `configHint` from Phase 6 is good enough for one
+  consumer.

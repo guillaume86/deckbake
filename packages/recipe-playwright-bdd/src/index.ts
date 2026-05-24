@@ -51,7 +51,10 @@ export interface PlaywrightBddOptions {
   readonly command?: readonly string[];
 }
 
-const ARTIFACT_DEFAULTS: ArtifactDefaults = { subdir: 'videos', ext: 'webm' };
+const ARTIFACT_DEFAULTS: ArtifactDefaults = {
+  subdir: 'deckbake',
+  ext: 'webm',
+};
 
 interface ResolvedPair {
   readonly host: string;
@@ -64,6 +67,10 @@ export function playwrightBdd(opts: PlaywrightBddOptions): DeckbakePlugin {
   return {
     name: 'recipe-playwright-bdd',
     kind: 'playwright-bdd',
+    // Provisional — Phase 10 (proper redesign) may surface a missing
+    // capability name (e.g. bind-mount-translation). Today the recipe's
+    // only driver interaction is ctx.exec with env vars.
+    capabilities: { requires: ['exec'] },
     validate(recipe, ctx) {
       const featuresDir = resolvePair(
         opts.featuresDir,

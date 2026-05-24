@@ -15,7 +15,7 @@
 # Usage from the repo root:
 #   docker build -t deckbake-verify -f examples/walking-skeleton/Dockerfile .
 #   docker run --rm \
-#     -v "$(pwd)/examples/walking-skeleton/slides/public:/repo/examples/walking-skeleton/slides/public" \
+#     -v "$(pwd)/examples/walking-skeleton/public:/repo/examples/walking-skeleton/public" \
 #     deckbake-verify
 
 FROM node:22-bookworm-slim

@@ -13,8 +13,8 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..', '..', '..');
 const EXAMPLE_DIR = join(REPO_ROOT, 'examples', 'walking-skeleton');
 const VERIFY_SH = join(EXAMPLE_DIR, 'verify.sh');
-const CAST_PATH = join(EXAMPLE_DIR, 'slides', 'public', 'casts', 'hello.cast');
-const DIST_DIR = join(EXAMPLE_DIR, 'slides', 'dist');
+const CAST_PATH = join(EXAMPLE_DIR, 'public', 'deckbake', 'hello.cast');
+const DIST_DIR = join(EXAMPLE_DIR, 'dist');
 
 const isEnabled = process.env['DECKBAKE_E2E'] === '1';
 
@@ -52,7 +52,7 @@ describe.skipIf(!isEnabled)('walking-skeleton e2e (Docker)', () => {
     expect(result.status, result.stderr).toBe(0);
     expect(statSync(join(DIST_DIR, 'index.html')).size).toBeGreaterThan(0);
     expect(
-      statSync(join(DIST_DIR, 'casts', 'hello.cast')).size,
+      statSync(join(DIST_DIR, 'deckbake', 'hello.cast')).size,
     ).toBeGreaterThan(0);
   });
 });

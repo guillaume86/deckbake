@@ -192,7 +192,7 @@ describe('runBuild', () => {
       execute: true,
       logger: silentLogger(),
     });
-    expect(seen[0]).toMatch(/slides\/public\/fake\/alpha\.fake$/);
-    expect(seen[1]).toMatch(/slides\/public\/fake\/custom\.fake$/);
+    expect(seen[0]).toMatch(/(?:^|[/\\])public\/fake\/alpha\.fake$/);
+    expect(seen[1]).toMatch(/(?:^|[/\\])public\/fake\/custom\.fake$/);
   });
 });

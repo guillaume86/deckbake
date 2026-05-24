@@ -1,10 +1,15 @@
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { runTape } from '@deckbake/cast-recorder';
 import type { ArtifactDefaults, DeckbakePlugin } from '@deckbake/core';
 
 export interface AsciinemaOptions {
-  readonly via: string;
+  // Service handle to dispatch the recording against. Defaults to
+  // 'local:host'; when the implicit local driver is in effect, no via:
+  // needs to be configured.
+  readonly via?: string;
   readonly tapesDir?: string;
   // PTY size for the recording. Defaults match the old asciinema v2 flags
   // (`--cols 100 --rows 30`) the Phase 1 plugin shelled out to.
@@ -17,49 +22,78 @@ export interface AsciinemaOptions {
   readonly expectTimeoutMs?: number;
 }
 
-const ARTIFACT_DEFAULTS: ArtifactDefaults = { subdir: 'casts', ext: 'cast' };
+const ARTIFACT_DEFAULTS: ArtifactDefaults = {
+  subdir: 'deckbake',
+  ext: 'cast',
+};
 
-export function asciinema(opts: AsciinemaOptions): DeckbakePlugin {
-  const tapesDir = opts.tapesDir ?? 'tapes';
+// Inline tape content gets written to a synthetic tape file under
+// .deckbake/synth-tapes/ before the recorder runs. Mirrors how
+// recipe-playwright-bdd handles its inline `gherkin:` content.
+const SYNTH_DIR = '.deckbake/synth-tapes';
+
+export function asciinema(opts: AsciinemaOptions = {}): DeckbakePlugin {
+  const tapesDir = opts.tapesDir ?? 'recipes';
+  const via = opts.via ?? 'local:host';
   return {
     name: 'recipe-asciinema',
     kind: 'asciinema',
+    capabilities: { requires: ['exec', 'interactive-shell'] },
     validate(recipe, ctx) {
       const tape = recipe.options['tape'];
-      if (typeof tape !== 'string' || tape.length === 0) {
-        return ['recipe.asciinema.tape: required string'];
+      const inline = recipe.options['inline'];
+      const hasTape = typeof tape === 'string' && tape.length > 0;
+      const hasInline = typeof inline === 'string' && inline.length > 0;
+      if (hasTape === hasInline) {
+        return ['recipe.asciinema: exactly one of {tape, inline} required'];
       }
-      const tapePath = resolveTape(ctx.deck.dir, tapesDir, tape);
-      if (!existsSync(tapePath)) {
-        return [`recipe.asciinema.tape: file not found (${tapePath})`];
+      if (hasTape) {
+        const tapePath = resolveTape(ctx.deck.dir, tapesDir, tape as string);
+        if (!existsSync(tapePath)) {
+          return [`recipe.asciinema.tape: file not found (${tapePath})`];
+        }
       }
       return [];
     },
     async record(ctx, recipe) {
-      const tape = recipe.options['tape'] as string;
-      const tapePath = resolveTape(ctx.deck.dir, tapesDir, tape);
       const castPath = ctx.resolveArtifact(recipe, ARTIFACT_DEFAULTS);
       await ctx.mkdirArtifactParent(castPath);
 
-      const service = ctx.services.require(opts.via);
+      const inline = recipe.options['inline'] as string | undefined;
+      let tapePath: string;
+      let synthCleanup: (() => Promise<void>) | undefined;
+      if (typeof inline === 'string' && inline.length > 0) {
+        const synth = await writeSynthTape(ctx.deck.dir, recipe, inline);
+        tapePath = synth.path;
+        synthCleanup = synth.cleanup;
+      } else {
+        const tape = recipe.options['tape'] as string;
+        tapePath = resolveTape(ctx.deck.dir, tapesDir, tape);
+      }
+
+      const service = ctx.services.require(via);
       const prefix = service.interactiveShellPrefix ?? [];
       const shell = opts.shell ?? 'bash';
       const shellCmd = [...prefix, shell];
 
-      const result = await runTape({
-        tapePath,
-        castPath,
-        shellCmd,
-        cols: opts.cols ?? 100,
-        rows: opts.rows ?? 30,
-        expectTimeoutMs: opts.expectTimeoutMs ?? 600_000,
-      });
+      try {
+        const result = await runTape({
+          tapePath,
+          castPath,
+          shellCmd,
+          cols: opts.cols ?? 100,
+          rows: opts.rows ?? 30,
+          expectTimeoutMs: opts.expectTimeoutMs ?? 600_000,
+        });
 
-      return {
-        artifact: result.castPath,
-        bytes: result.bytes,
-        durationMs: result.durationMs,
-      };
+        return {
+          artifact: result.castPath,
+          bytes: result.bytes,
+          durationMs: result.durationMs,
+        };
+      } finally {
+        if (synthCleanup) await synthCleanup();
+      }
     },
   };
 }
@@ -70,4 +104,29 @@ function resolveTape(deckDir: string, tapesDir: string, tape: string): string {
   if (isAbsolute(tape)) return tape;
   const base = isAbsolute(tapesDir) ? tapesDir : join(deckDir, tapesDir);
   return join(base, tape);
+}
+
+interface SynthTape {
+  readonly path: string;
+  cleanup(): Promise<void>;
+}
+
+async function writeSynthTape(
+  deckDir: string,
+  recipe: { artifact?: string; options: Readonly<Record<string, unknown>> },
+  content: string,
+): Promise<SynthTape> {
+  const dir = join(deckDir, SYNTH_DIR);
+  await mkdir(dir, { recursive: true });
+  const stem =
+    recipe.artifact?.replace(/\.cast$/i, '') ??
+    createHash('sha256').update(content).digest('hex').slice(0, 12);
+  const path = join(dir, `${stem}.sh`);
+  await writeFile(path, content, 'utf8');
+  return {
+    path,
+    async cleanup() {
+      await rm(path, { force: true });
+    },
+  };
 }

@@ -14,8 +14,10 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    }
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
@@ -23,6 +25,17 @@
   ],
   "slidev": {
     "slidevVersion": "^52.0.0"
+  },
+  "deckbake": {
+    "kind": "playwright-bdd",
+    "factory": "default",
+    "autoWire": false,
+    "requires": {
+      "capabilities": [
+        "exec"
+      ]
+    },
+    "configHint": "playwrightBdd({ via: 'compose:playwright', featuresDir: { host: './recipes', container: '/recipes' } })"
   },
   "scripts": {
     "build": "tsc -b",

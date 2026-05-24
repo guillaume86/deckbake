@@ -20,7 +20,7 @@ recipe:
 
 # Terminal recording
 
-<AsciinemaCast src="/casts/hello.cast" />
+<AsciinemaCast src="/deckbake/hello.cast" />
 
 ---
 title: db state
@@ -34,7 +34,7 @@ recipe:
 
 # SQL snapshot
 
-<SqlResult src="/sql/db-state.json" />
+<SqlResult src="/deckbake/db-state.json" />
 
 ---
 title: landing page
@@ -45,4 +45,4 @@ recipe:
 
 # Browser walkthrough
 
-<BrowserCast src="/videos/landing-page.webm" />
+<BrowserCast src="/deckbake/landing-page.webm" />

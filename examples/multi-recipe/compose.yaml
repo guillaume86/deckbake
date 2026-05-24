@@ -36,8 +36,8 @@ services:
       dockerfile: examples/multi-recipe/recorder/Dockerfile
     command: ['sleep', 'infinity']
     volumes:
-      - ./slides/public:/repo/examples/multi-recipe/slides/public
-      - ./slides/tapes:/repo/examples/multi-recipe/slides/tapes:ro
+      - ./public:/repo/examples/multi-recipe/public
+      - ./recipes:/repo/examples/multi-recipe/recipes:ro
     working_dir: /repo/examples/multi-recipe
 
   # Playwright runner (BDD + playwright-bdd).
@@ -50,7 +50,7 @@ services:
       web:
         condition: service_healthy
     volumes:
-      - ./slides/features:/work/features:ro
-      - ./slides/steps:/work/steps:ro
+      - ./features:/work/features:ro
+      - ./steps:/work/steps:ro
       - ./.deckbake/playwright-out:/out
     working_dir: /work

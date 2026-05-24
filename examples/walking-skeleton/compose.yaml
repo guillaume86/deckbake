@@ -9,6 +9,6 @@ services:
     # exec`, so the service just needs to stay alive.
     command: ['sleep', 'infinity']
     volumes:
-      - ./slides/public:/repo/examples/walking-skeleton/slides/public
-      - ./slides/tapes:/repo/examples/walking-skeleton/slides/tapes:ro
+      - ./public:/repo/examples/walking-skeleton/public
+      - ./recipes:/repo/examples/walking-skeleton/recipes:ro
     working_dir: /repo/examples/walking-skeleton

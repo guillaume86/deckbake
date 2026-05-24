@@ -18,6 +18,7 @@ import type {
   Recipe,
   RecipeResult,
 } from './types.js';
+import { validateCapabilities } from './validate-capabilities.js';
 
 export interface Timing {
   readonly label: string;
@@ -63,6 +64,14 @@ export async function runBuild(
   });
   const plugins = [...config.plugins];
   const kindMap = buildKindMap(plugins);
+
+  const capIssues = validateCapabilities(plugins);
+  if (capIssues.length > 0) {
+    for (const issue of capIssues) logger.error(issue);
+    throw new Error(
+      `capability validation failed: ${capIssues.length} issue(s)`,
+    );
+  }
 
   try {
     await runHook(plugins, 'configResolved', ctx);

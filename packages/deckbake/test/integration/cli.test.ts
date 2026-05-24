@@ -21,7 +21,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..', '..', '..');
 const EXAMPLE_DIR = join(REPO_ROOT, 'examples', 'walking-skeleton');
 const CLI_PATH = join(REPO_ROOT, 'packages', 'deckbake', 'dist', 'cli.js');
-const TAPE_PATH = join(EXAMPLE_DIR, 'slides', 'tapes', 'hello.sh');
+const TAPE_PATH = join(EXAMPLE_DIR, 'recipes', 'hello.sh');
 
 beforeAll(() => {
   if (!existsSync(CLI_PATH)) {
@@ -55,6 +55,28 @@ describe('deckbake CLI', () => {
     expect(result.stdout).toMatch(/deckbake <command>/);
     expect(result.stdout).toMatch(/--execute/);
     expect(result.stdout).toMatch(/--keep-up/);
+    expect(result.stdout).toMatch(/\bbuild\b/);
+    expect(result.stdout).toMatch(/\binit\b/);
+    expect(result.stdout).toMatch(/\badd\b/);
+    expect(result.stdout).toMatch(/\bremove\b/);
+  });
+
+  it('exits non-zero for an unknown command', () => {
+    const result = runCli(['frobnicate']);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/unknown command 'frobnicate'/);
+  });
+
+  it("'add' without a name argument exits non-zero", () => {
+    const result = runCli(['add']);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/missing plugin name/);
+  });
+
+  it("'remove' without a name argument exits non-zero", () => {
+    const result = runCli(['remove']);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/missing plugin name/);
   });
 
   it('build (dry-run) lists each recipe by kind and exits 0', () => {

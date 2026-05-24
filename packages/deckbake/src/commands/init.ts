@@ -1,0 +1,136 @@
+// `deckbake init` — adopt deckbake into an existing Slidev project.
+//
+//   1. Refuse to run if the project doesn't look like a Slidev deck.
+//   2. Install the deckbake metapackage (transitively brings driver-local).
+//   3. Internally call `deckbake add node-script` for the recipe wiring +
+//      the example slide.
+//   4. Update package.json scripts (build:deck; rewrite build iff exactly
+//      'slidev build').
+//   5. Append public/deckbake/ to .gitignore.
+
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { appendFile, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { commandsFor, detectPm } from '../pm.js';
+import { runAdd } from './add.js';
+
+export interface InitOptions {
+  readonly projectDir: string;
+  readonly deckPath: string;
+  readonly withExample: boolean;
+  readonly silent?: boolean;
+}
+
+interface PkgJson {
+  scripts?: Record<string, string>;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+}
+
+function log(opts: InitOptions, msg: string): void {
+  if (!opts.silent) process.stdout.write(`${msg}\n`);
+}
+
+async function assertSlidevProject(opts: InitOptions): Promise<void> {
+  if (!existsSync(opts.deckPath)) {
+    throw new Error(
+      `deckbake init: this doesn't look like a Slidev project — no slides.md at ${opts.deckPath}. Run 'pnpm create deckbake' to scaffold from scratch.`,
+    );
+  }
+  const pkgPath = join(opts.projectDir, 'package.json');
+  if (!existsSync(pkgPath)) {
+    throw new Error(
+      `deckbake init: no package.json at ${pkgPath}. Are you in the right directory?`,
+    );
+  }
+  const pkg = JSON.parse(await readFile(pkgPath, 'utf8')) as PkgJson;
+  const hasSlidev =
+    typeof pkg.dependencies?.['@slidev/cli'] === 'string' ||
+    typeof pkg.devDependencies?.['@slidev/cli'] === 'string';
+  if (!hasSlidev) {
+    throw new Error(
+      `deckbake init: @slidev/cli is not in dependencies — this doesn't look like a Slidev project. Run 'pnpm create deckbake' to scaffold from scratch.`,
+    );
+  }
+}
+
+function installMetapackage(projectDir: string): void {
+  const pm = detectPm(projectDir);
+  const { add } = commandsFor(pm);
+  const [bin, ...args] = [...add, 'deckbake'];
+  if (!bin) throw new Error('detectPm returned an empty install command');
+  const result = spawnSync(bin, args, {
+    cwd: projectDir,
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+  });
+  if (result.status !== 0) {
+    throw new Error(
+      `${bin} ${args.join(' ')} failed with exit ${result.status ?? 'null'}`,
+    );
+  }
+}
+
+async function updatePackageScripts(
+  projectDir: string,
+  log: (msg: string) => void,
+): Promise<void> {
+  const pkgPath = join(projectDir, 'package.json');
+  const pkg = JSON.parse(await readFile(pkgPath, 'utf8')) as PkgJson;
+  pkg.scripts ??= {};
+
+  if (!pkg.scripts['build:deck']) {
+    pkg.scripts['build:deck'] = 'deckbake build';
+    log("==> added 'build:deck' script to package.json");
+  }
+
+  const existingBuild = pkg.scripts['build'];
+  if (existingBuild === undefined) {
+    pkg.scripts['build'] = 'deckbake build && slidev build';
+    log("==> added 'build' script to package.json");
+  } else if (existingBuild === 'slidev build') {
+    pkg.scripts['build'] = 'deckbake build && slidev build';
+    log("==> rewrote 'build' script to bake artefacts before exporting");
+  } else {
+    log(
+      `==> existing 'build' script (${existingBuild}) left untouched — prepend 'deckbake build && ' yourself if you want pre-bake`,
+    );
+  }
+
+  await writeFile(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8');
+}
+
+async function ensureGitignoreEntry(projectDir: string): Promise<boolean> {
+  const path = join(projectDir, '.gitignore');
+  const entry = 'public/deckbake/';
+  const text = existsSync(path) ? await readFile(path, 'utf8') : '';
+  if (text.split(/\r?\n/).some((line) => line.trim() === entry)) {
+    return false;
+  }
+  const sep = text === '' || text.endsWith('\n') ? '' : '\n';
+  await appendFile(path, `${sep}${entry}\n`, 'utf8');
+  return true;
+}
+
+export async function runInit(opts: InitOptions): Promise<void> {
+  await assertSlidevProject(opts);
+
+  log(opts, '==> installing deckbake');
+  installMetapackage(opts.projectDir);
+
+  // Wire up the default recipe + example slide.
+  await runAdd({
+    projectDir: opts.projectDir,
+    deckPath: opts.deckPath,
+    name: '@deckbake/recipe-node-script',
+    withExample: opts.withExample,
+    ...(opts.silent !== undefined ? { silent: opts.silent } : {}),
+  });
+
+  await updatePackageScripts(opts.projectDir, (msg) => log(opts, msg));
+  const gitignoreChanged = await ensureGitignoreEntry(opts.projectDir);
+  if (gitignoreChanged) log(opts, "==> added 'public/deckbake/' to .gitignore");
+
+  log(opts, '==> done. next: pnpm build:deck && pnpm dev');
+}

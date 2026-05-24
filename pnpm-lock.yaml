@@ -90,6 +90,8 @@ importers:
         specifier: ^52.15.2
         version: 52.15.2(@vue/compiler-sfc@3.5.34)(typescript@6.0.3)(vite@8.0.14(@types/node@22.19.19)(jiti@2.7.0)(yaml@2.9.0))
 
+  packages/create-deckbake: {}
+
   packages/deckbake:
     dependencies:
       '@deckbake/core':
@@ -101,6 +103,13 @@ importers:
       jiti:
         specifier: ^2.7.0
         version: 2.7.0
+      js-yaml:
+        specifier: ^4.1.0
+        version: 4.1.1
+    devDependencies:
+      '@types/js-yaml':
+        specifier: ^4.0.9
+        version: 4.0.9
 
   packages/driver-compose:
     dependencies:
@@ -125,6 +134,15 @@ importers:
       asciinema-player:
         specifier: ^3.15.1
         version: 3.15.1
+
+  packages/recipe-node-script:
+    dependencies:
+      '@deckbake/core':
+        specifier: workspace:*
+        version: link:../core
+      anser:
+        specifier: ^2.3.2
+        version: 2.3.5
 
   packages/recipe-playwright-bdd:
     dependencies:
@@ -936,6 +954,9 @@ packages:
   '@types/hast@3.0.4':
     resolution: {integrity: sha512-WPs+bbQw5aCj+x6laNGWLH3wviHtoCv/P3+otBhbOhJgG8qtpdAMlTCxLtsTWA7LH1Oh/bFCHsBn0TPS5m30EQ==}
 
+  '@types/js-yaml@4.0.9':
+    resolution: {integrity: sha512-k4MGaQl5TGo/iipqb2UDG2UwjXziSWkh0uysQelTlJpX1qGlpUZYm8PnO4DxG1qBomtJUdYJ6qR6xdIah10JLg==}
+
   '@types/jsesc@2.5.1':
     resolution: {integrity: sha512-9VN+6yxLOPLOav+7PwjZbxiID2bVaeq0ED4qSQmdQTdjnXJSaCVKTR58t15oqH1H5t8Ng2ZX1SabJVoN9Q34bw==}
 
@@ -1217,6 +1238,9 @@ packages:
 
   alien-signals@3.2.1:
     resolution: {integrity: sha512-I8FjmltrfnDFoZedi5CG8DghVYNhzb/Ijluz7tCSJH0xpd0484Kowhbb1XDYOxfJpU1p5wnM2X54dA+IfGyD1g==}
+
+  anser@2.3.5:
+    resolution: {integrity: sha512-vcZjxvvVoxTeR5XBNJB38oTu/7eDCZlwdz32N1eNgpyPF7j/Z7Idf+CUwQOkKKpJ7RJyjxgLHCM7vdIK0iCNMQ==}
 
   ansi-regex@5.0.1:
     resolution: {integrity: sha512-quJQXlTSUGL2LH9SUXo8VwsY4soanhgo6LNSm84E1LBcE8s3O0wpdiRzyR9z/ZZJMlMWv37qOOb9pdJlMUEKFQ==}
@@ -4162,6 +4186,8 @@ snapshots:
     dependencies:
       '@types/unist': 3.0.3
 
+  '@types/js-yaml@4.0.9': {}
+
   '@types/jsesc@2.5.1': {}
 
   '@types/linkify-it@5.0.0': {}
@@ -4610,6 +4636,8 @@ snapshots:
   acorn@8.16.0: {}
 
   alien-signals@3.2.1: {}
+
+  anser@2.3.5: {}
 
   ansi-regex@5.0.1: {}
 

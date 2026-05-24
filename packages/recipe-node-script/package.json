@@ -1,0 +1,48 @@
+{
+  "name": "@deckbake/recipe-node-script",
+  "version": "0.0.0",
+  "description": "deckbake recipe: capture stdout from a Node script (or inline JS) and render it as an ANSI-aware terminal block in Slidev.",
+  "license": "MIT",
+  "type": "module",
+  "keywords": [
+    "slidev",
+    "slidev-addon",
+    "deckbake-plugin"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "components"
+  ],
+  "slidev": {
+    "slidevVersion": "^52.0.0"
+  },
+  "deckbake": {
+    "kind": "node-script",
+    "factory": "default",
+    "autoWire": true,
+    "requires": {
+      "capabilities": [
+        "exec"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@deckbake/core": "workspace:*",
+    "anser": "^2.3.2"
+  }
+}

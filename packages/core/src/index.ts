@@ -4,6 +4,7 @@ export {
   withSlide,
 } from './context.js';
 export { extractRecipe } from './extract-recipe.js';
+export { type LoadAddonsOptions, loadAddonPlugins } from './load-addons.js';
 export { createLogger } from './logger.js';
 export { type ParseDeckOptions, parseDeck } from './parser.js';
 export { resolveArtifact } from './resolve-artifact.js';
@@ -15,3 +16,4 @@ export {
 } from './runtime.js';
 export { createServiceRegistry } from './services.js';
 export * from './types.js';
+export { validateCapabilities } from './validate-capabilities.js';

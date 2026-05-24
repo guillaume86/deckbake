@@ -204,7 +204,7 @@ describe('recipe-playwright-bdd / record', () => {
     // the plugin copies it to `<slide-slug>.webm` ('landing' from title).
     // Tag and artifact filename are deliberately decoupled.
     expect(result.artifact).toMatch(
-      /slides[/\\]public[/\\]videos[/\\]landing\.webm$/,
+      /slides[/\\]public[/\\]deckbake[/\\]landing\.webm$/,
     );
     const absArtifact = resolve(process.cwd(), result.artifact);
     expect(existsSync(absArtifact)).toBe(true);
@@ -237,7 +237,7 @@ describe('recipe-playwright-bdd / record', () => {
     // Clean up artifacts (named by slide slug, not by tag).
     const absArtifact = resolve(
       process.cwd(),
-      'slides/public/videos/landing.webm',
+      'slides/public/deckbake/landing.webm',
     );
     await rm(absArtifact, { force: true });
     await rm(absArtifact.replace(/\.webm$/, '.chapters.vtt'), { force: true });
@@ -275,7 +275,7 @@ describe('recipe-playwright-bdd / record', () => {
     // Artifact lands under the slide slug 'landing', regardless of tag.
     const absArtifact = resolve(
       process.cwd(),
-      'slides/public/videos/landing.webm',
+      'slides/public/deckbake/landing.webm',
     );
     await rm(absArtifact, { force: true });
   });
@@ -332,7 +332,7 @@ describe('recipe-playwright-bdd / record', () => {
 
     const absArtifact = resolve(
       process.cwd(),
-      'slides/public/videos/landing.webm',
+      'slides/public/deckbake/landing.webm',
     );
     await rm(absArtifact, { force: true });
     await rm(absArtifact.replace(/\.webm$/, '.chapters.vtt'), { force: true });

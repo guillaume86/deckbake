@@ -37,6 +37,7 @@ const STATE_KEY = 'driver-compose:state';
 export function compose(opts: ComposeOptions): DeckbakePlugin {
   return {
     name: 'driver-compose',
+    capabilities: { provides: ['exec', 'interactive-shell'] },
     async buildStart(ctx) {
       // Dry-run short-circuit: nothing to spin up if record() won't run.
       // Keeps `deckbake build` (no --execute) Docker-free for fast author

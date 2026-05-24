@@ -3,10 +3,12 @@
   "references": [
     { "path": "./packages/cast-recorder" },
     { "path": "./packages/core" },
+    { "path": "./packages/create-deckbake" },
     { "path": "./packages/deckbake" },
     { "path": "./packages/driver-compose" },
     { "path": "./packages/driver-local" },
     { "path": "./packages/recipe-asciinema" },
+    { "path": "./packages/recipe-node-script" },
     { "path": "./packages/recipe-playwright-bdd" },
     { "path": "./packages/recipe-sqlcmd" }
   ]

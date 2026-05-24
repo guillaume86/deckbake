@@ -52,7 +52,7 @@ export async function runBuild(
   let recorded = 0;
   let skipped = 0;
   let failed = 0;
-  const perKind = new Map<string, { count: number; ms: number }>();
+  const perKind = new Map<string, KindStats>();
 
   const deck = await parseDeck(deckPath);
   const services = createServiceRegistry();
@@ -60,7 +60,11 @@ export async function runBuild(
     deck,
     services,
     logger,
-    runOptions: { execute: opts.execute, keepUp: opts.keepUp ?? false },
+    runOptions: {
+      execute: opts.execute,
+      keepUp: opts.keepUp ?? false,
+      failFast: false,
+    },
   });
   const plugins = [...config.plugins];
   const kindMap = buildKindMap(plugins);
@@ -73,13 +77,29 @@ export async function runBuild(
     );
   }
 
+  // Slides with recipes — pre-computed so each startTask gets a stable
+  // [index/total] counter. Hidden slides + slides with no recipe block
+  // are filtered out (the loop below skips them anyway, but counting
+  // them in `total` would mislead the user).
+  const recipeSlides = deck.slides.filter((s) => !s.hidden && s.recipe);
+  const total = recipeSlides.length;
+  const kinds = new Set(recipeSlides.map((s) => s.recipe?.kind ?? ''));
+  kinds.delete('');
+
   try {
     await runHook(plugins, 'configResolved', ctx);
     await runHook(plugins, 'buildStart', ctx);
 
+    if (total > 0) {
+      const mode = opts.execute ? 'Baking' : 'Validating (dry-run)';
+      logger.section(`${mode} — ${total} recipe(s), ${kinds.size} kind(s)`);
+    }
+
+    let index = 0;
     for (const slide of deck.slides) {
       if (slide.hidden || !slide.recipe) continue;
       const recipe = slide.recipe;
+      index += 1;
       const label = `slide ${slide.index + 1} "${slide.title}"`;
       const plugin = kindMap.get(recipe.kind);
 
@@ -89,11 +109,19 @@ export async function runBuild(
         logger.error(msg);
         skipped += 1;
         timings.push({ label, kind: recipe.kind, ms: 0, ok: false });
+        bumpKind(perKind, recipe.kind, 0, false);
         continue;
       }
 
       const slideCtx = withSlide(ctx, slide);
       await runRecipeHook(plugins, 'recipeStart', slideCtx, recipe);
+
+      const task = logger.startTask({
+        label,
+        index,
+        total,
+        kind: recipe.kind,
+      });
 
       const slideIssues = plugin.validate?.(recipe, slideCtx) ?? [];
       const recipeStart = Date.now();
@@ -102,41 +130,37 @@ export async function runBuild(
 
       if (slideIssues.length > 0) {
         for (const issue of slideIssues) {
-          const msg = `${label}: ${issue}`;
-          issues.push(msg);
-          logger.error(msg);
+          issues.push(`${label}: ${issue}`);
         }
         skipped += 1;
-        result = new Error(`validation failed: ${slideIssues.join('; ')}`);
         ok = false;
+        result = new Error(`validation failed: ${slideIssues.join('; ')}`);
+        task.fail(undefined, result);
       } else if (!opts.execute) {
-        // Dry-run log no longer includes the artifact path: each plugin
-        // owns its {subdir, ext}, so core can't resolve a path without
-        // calling into the plugin. The kind is enough for the iteration
-        // loop; --execute shows the full path via the plugin's logging.
-        logger.step(`${label} [${recipe.kind}] (dry-run)`);
+        // Dry-run: validate-only path; the spinner blinks and immediately
+        // resolves. Per-plugin `record()` artifact paths surface in
+        // --execute mode.
         skipped += 1;
+        task.succeed(`${label} (dry-run)`);
       } else if (plugin.record) {
         try {
           result = await plugin.record(slideCtx, recipe);
           recorded += 1;
+          task.succeed();
         } catch (err) {
           result = err instanceof Error ? err : new Error(String(err));
           failed += 1;
           ok = false;
-          logger.error(`${label}: ${result.message}`);
+          task.fail(undefined, result);
         }
       } else {
         skipped += 1;
+        task.succeed(`${label} (no record fn)`);
       }
 
       const ms = Date.now() - recipeStart;
       timings.push({ label, kind: recipe.kind, ms, ok });
-
-      const bucket = perKind.get(recipe.kind) ?? { count: 0, ms: 0 };
-      bucket.count += 1;
-      bucket.ms += ms;
-      perKind.set(recipe.kind, bucket);
+      bumpKind(perKind, recipe.kind, ms, ok);
 
       if (result) {
         await runRecipeEndHook(plugins, slideCtx, recipe, result);
@@ -231,27 +255,50 @@ async function runBuildEnd(
   }
 }
 
+function bumpKind(
+  perKind: Map<string, KindStats>,
+  kind: string,
+  ms: number,
+  ok: boolean,
+): void {
+  const bucket = perKind.get(kind) ?? { count: 0, ms: 0, failed: 0 };
+  bucket.count += 1;
+  bucket.ms += ms;
+  if (!ok) bucket.failed += 1;
+  perKind.set(kind, bucket);
+}
+
+interface KindStats {
+  count: number;
+  ms: number;
+  failed: number;
+}
+
 function printTimingSummary(
   logger: Logger,
   timings: readonly Timing[],
-  perKind: ReadonlyMap<string, { count: number; ms: number }>,
+  perKind: ReadonlyMap<string, KindStats>,
   totalMs: number,
 ): void {
   if (timings.length === 0) {
     logger.step(`done in ${formatMs(totalMs)}`);
     return;
   }
-  logger.step('timing summary:');
-  for (const t of timings) {
-    const mark = t.ok ? 'OK' : 'X';
-    logger.step(`  ${mark} ${t.label} [${t.kind ?? '-'}] ${formatMs(t.ms)}`);
-  }
+  logger.section('Summary');
+  let totalCount = 0;
+  let totalFailed = 0;
   for (const [kind, bucket] of perKind) {
-    logger.step(
-      `  · ${kind}: ${bucket.count} recipe(s), ${formatMs(bucket.ms)}`,
+    totalCount += bucket.count;
+    totalFailed += bucket.failed;
+    const failedTag = bucket.failed > 0 ? `  (✗ ${bucket.failed} failed)` : '';
+    logger.info(
+      `  ${kind.padEnd(16)}${String(bucket.count).padStart(2)} recipe(s)  ${formatMs(bucket.ms).padStart(8)}${failedTag}`,
     );
   }
-  logger.step(`total: ${formatMs(totalMs)}`);
+  const totalFailTag = totalFailed > 0 ? `  (✗ ${totalFailed} failed)` : '';
+  logger.info(
+    `  ${'total'.padEnd(16)}${String(totalCount).padStart(2)} recipe(s)  ${formatMs(totalMs).padStart(8)}${totalFailTag}`,
+  );
 }
 
 function formatMs(ms: number): string {

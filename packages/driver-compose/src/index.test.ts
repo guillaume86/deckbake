@@ -77,7 +77,7 @@ describe('defaultProjectName', () => {
 
 describe('compose() — dry-run short-circuit', () => {
   it('buildStart does not spawn docker or register services in dry-run', async () => {
-    const ctx = makeCtx({ execute: false, keepUp: false });
+    const ctx = makeCtx({ execute: false, keepUp: false, failFast: false });
     const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
 
     await driver.buildStart?.(ctx);
@@ -87,7 +87,7 @@ describe('compose() — dry-run short-circuit', () => {
   });
 
   it('buildEnd is a no-op in dry-run', async () => {
-    const ctx = makeCtx({ execute: false, keepUp: false });
+    const ctx = makeCtx({ execute: false, keepUp: false, failFast: false });
     const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
 
     await driver.buildEnd?.(ctx, {
@@ -105,7 +105,7 @@ describe('compose() — dry-run short-circuit', () => {
 describe('compose() — buildStart', () => {
   it('runs `up -d --wait`, registers compose:<svc>, defaults project name', async () => {
     runSpawnMock.mockResolvedValueOnce(ok());
-    const ctx = makeCtx({ execute: true, keepUp: false });
+    const ctx = makeCtx({ execute: true, keepUp: false, failFast: false });
     const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
 
     await driver.buildStart?.(ctx);
@@ -134,7 +134,7 @@ describe('compose() — buildStart', () => {
 
   it('appends --build when opts.build is true', async () => {
     runSpawnMock.mockResolvedValueOnce(ok());
-    const ctx = makeCtx({ execute: true, keepUp: false });
+    const ctx = makeCtx({ execute: true, keepUp: false, failFast: false });
     const driver = compose({
       file: 'compose.yaml',
       services: ['recorder'],
@@ -149,7 +149,7 @@ describe('compose() — buildStart', () => {
 
   it('uses an explicit project when provided', async () => {
     runSpawnMock.mockResolvedValueOnce(ok());
-    const ctx = makeCtx({ execute: true, keepUp: false });
+    const ctx = makeCtx({ execute: true, keepUp: false, failFast: false });
     const driver = compose({
       file: 'compose.yaml',
       services: ['recorder'],
@@ -165,7 +165,7 @@ describe('compose() — buildStart', () => {
 
   it('throws ExecError when `up` fails', async () => {
     runSpawnMock.mockResolvedValueOnce(fail(1, 'no such image'));
-    const ctx = makeCtx({ execute: true, keepUp: false });
+    const ctx = makeCtx({ execute: true, keepUp: false, failFast: false });
     const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
 
     await expect(driver.buildStart?.(ctx)).rejects.toMatchObject({
@@ -187,7 +187,7 @@ describe('compose() — buildEnd', () => {
 
   it('skips down when --keep-up is set', async () => {
     runSpawnMock.mockResolvedValueOnce(ok()); // for buildStart's up
-    const ctx = makeCtx({ execute: true, keepUp: true });
+    const ctx = makeCtx({ execute: true, keepUp: true, failFast: false });
     const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
 
     await driver.buildStart?.(ctx);
@@ -201,7 +201,7 @@ describe('compose() — buildEnd', () => {
   it('runs `down -v` by default', async () => {
     runSpawnMock.mockResolvedValueOnce(ok()); // up
     runSpawnMock.mockResolvedValueOnce(ok()); // down
-    const ctx = makeCtx({ execute: true, keepUp: false });
+    const ctx = makeCtx({ execute: true, keepUp: false, failFast: false });
     const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
 
     await driver.buildStart?.(ctx);
@@ -224,7 +224,7 @@ describe('compose() — buildEnd', () => {
   it('logs (does not throw) when down exits non-zero', async () => {
     runSpawnMock.mockResolvedValueOnce(ok()); // up
     runSpawnMock.mockResolvedValueOnce(fail(1, 'network in use'));
-    const ctx = makeCtx({ execute: true, keepUp: false });
+    const ctx = makeCtx({ execute: true, keepUp: false, failFast: false });
     const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
 
     await driver.buildStart?.(ctx);
@@ -266,7 +266,10 @@ describe('compose() — override auto-discovery', () => {
     await writeFile(join(dotDeckbake, 'something.txt'), 'noise');
 
     runSpawnMock.mockResolvedValueOnce(ok());
-    const ctx = makeCtx({ execute: true, keepUp: false }, deckOnTmp());
+    const ctx = makeCtx(
+      { execute: true, keepUp: false, failFast: false },
+      deckOnTmp(),
+    );
     const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
 
     await driver.buildStart?.(ctx);
@@ -285,7 +288,10 @@ describe('compose() — override auto-discovery', () => {
 
   it('runs without overrides when .deckbake/ is absent', async () => {
     runSpawnMock.mockResolvedValueOnce(ok());
-    const ctx = makeCtx({ execute: true, keepUp: false }, deckOnTmp());
+    const ctx = makeCtx(
+      { execute: true, keepUp: false, failFast: false },
+      deckOnTmp(),
+    );
     const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
 
     await driver.buildStart?.(ctx);
@@ -302,7 +308,10 @@ describe('compose() — override auto-discovery', () => {
 
     runSpawnMock.mockResolvedValueOnce(ok()); // up
     runSpawnMock.mockResolvedValueOnce(ok()); // down
-    const ctx = makeCtx({ execute: true, keepUp: false }, deckOnTmp());
+    const ctx = makeCtx(
+      { execute: true, keepUp: false, failFast: false },
+      deckOnTmp(),
+    );
     const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
 
     await driver.buildStart?.(ctx);
@@ -325,7 +334,7 @@ describe('compose() — composeExec', () => {
     ReturnType<typeof createPipelineContext>
   > {
     runSpawnMock.mockResolvedValueOnce(ok()); // for up
-    const ctx = makeCtx({ execute: true, keepUp: false });
+    const ctx = makeCtx({ execute: true, keepUp: false, failFast: false });
     const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
     await driver.buildStart?.(ctx);
     runSpawnMock.mockClear();
@@ -402,7 +411,7 @@ describe('compose() — composeExec', () => {
 
   it('rewrites absolute host paths under a declared mount to container paths', async () => {
     runSpawnMock.mockResolvedValueOnce(ok()); // up
-    const ctx = makeCtx({ execute: true, keepUp: false });
+    const ctx = makeCtx({ execute: true, keepUp: false, failFast: false });
     const driver = compose({
       file: 'compose.yaml',
       services: ['recorder'],

@@ -60,20 +60,25 @@ export function compose(opts: ComposeOptions): DeckbakePlugin {
         composeFile,
         ...overrides.flatMap((p) => ['-f', p]),
       ];
+      ctx.logger.section('Spinning up compose stack');
       if (overrides.length > 0) {
-        ctx.logger.step(
-          `compose: discovered ${overrides.length} override(s) under .deckbake/`,
+        ctx.logger.info(
+          `  discovered ${overrides.length} override(s) under .deckbake/`,
         );
       }
 
       const upArgs = [...baseArgs, 'up', '-d', '--wait'];
       if (opts.build) upArgs.push('--build');
       upArgs.push(...opts.services);
-      ctx.logger.step(`compose: up ${project}`);
+      const upTask = ctx.logger.startTask({
+        label: `docker ${upArgs.slice(0, 4).join(' ')} ... up`,
+      });
       const upResult = await runSpawn(['docker', ...upArgs]);
       if (upResult.exitCode !== 0) {
+        upTask.fail(undefined, new ExecError(['docker', ...upArgs], upResult));
         throw new ExecError(['docker', ...upArgs], upResult);
       }
+      upTask.succeed(`compose up ${project}`);
 
       const mounts = resolveMounts(ctx.deck.dir, opts.mounts);
       const state: ComposeRuntimeState = {
@@ -105,12 +110,17 @@ export function compose(opts: ComposeOptions): DeckbakePlugin {
         return;
       }
       const downArgs = [...state.baseArgs, 'down', '-v'];
-      ctx.logger.step(`compose: down ${state.project}`);
+      const downTask = ctx.logger.startTask({
+        label: `compose down ${state.project}`,
+      });
       const r = await runSpawn(['docker', ...downArgs]);
       if (r.exitCode !== 0) {
-        ctx.logger.warn(
-          `compose down exit ${r.exitCode}: ${r.stderr.trim().slice(0, 500)}`,
+        downTask.fail(
+          undefined,
+          new Error(`exit ${r.exitCode}: ${r.stderr.trim().slice(0, 500)}`),
         );
+      } else {
+        downTask.succeed();
       }
     },
   };

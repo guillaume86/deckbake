@@ -54,7 +54,7 @@ function makeCtxWithMockExec(deck: Deck, stdout: string) {
     deck,
     services,
     logger: createLogger(),
-    runOptions: { execute: true, keepUp: false },
+    runOptions: { execute: true, keepUp: false, failFast: false },
   });
   // Slide-scope: needed because resolveArtifact reads the slide title.
   // We import withSlide via the same module barrel.
@@ -143,7 +143,7 @@ describe('recipe-sqlcmd / record', () => {
         deck,
         services,
         logger: createLogger(),
-        runOptions: { execute: true, keepUp: false },
+        runOptions: { execute: true, keepUp: false, failFast: false },
       }),
       deck.slides[0]!,
     );
@@ -190,7 +190,7 @@ describe('recipe-sqlcmd / record', () => {
         deck,
         services,
         logger: createLogger(),
-        runOptions: { execute: true, keepUp: false },
+        runOptions: { execute: true, keepUp: false, failFast: false },
       }),
       deck.slides[0]!,
     );
@@ -233,7 +233,7 @@ describe('recipe-sqlcmd / record', () => {
         deck,
         services,
         logger: createLogger(),
-        runOptions: { execute: true, keepUp: false },
+        runOptions: { execute: true, keepUp: false, failFast: false },
       }),
       deck.slides[0]!,
     );

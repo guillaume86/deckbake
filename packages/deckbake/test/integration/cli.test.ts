@@ -82,10 +82,13 @@ describe('deckbake CLI', () => {
   it('build (dry-run) lists each recipe by kind and exits 0', () => {
     const result = runCli(['build']);
     expect(result.status).toBe(0);
-    // Dry-run shows kind only; the artifact path is plugin-owned now and
-    // surfaces in --execute output (via the plugin's own logging).
-    expect(result.stdout).toMatch(/slide 2 "hello" \[asciinema\] \(dry-run\)/);
-    expect(result.stdout).toMatch(/timing summary/);
+    // Phase 3: dry-run output flows through startTask, so the pieces
+    // (label, kind tag, `(dry-run)` marker) all appear on the recipe
+    // row but slot ordering differs from the pre-Phase-3 format.
+    expect(result.stdout).toMatch(/slide 2 "hello"/);
+    expect(result.stdout).toMatch(/\[asciinema\]/);
+    expect(result.stdout).toMatch(/\(dry-run\)/);
+    expect(result.stdout).toMatch(/Summary/);
   });
 
   it('build (dry-run) surfaces a missing tape as a non-zero exit', () => {

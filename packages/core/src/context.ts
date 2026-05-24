@@ -13,7 +13,11 @@ import type {
   Slide,
 } from './types.js';
 
-const DEFAULT_RUN_OPTIONS: RunOptions = { execute: false, keepUp: false };
+const DEFAULT_RUN_OPTIONS: RunOptions = {
+  execute: false,
+  keepUp: false,
+  failFast: false,
+};
 
 export interface CreateContextOptions {
   readonly deck: Deck;

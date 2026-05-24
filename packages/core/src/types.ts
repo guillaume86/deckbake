@@ -166,6 +166,7 @@ export interface TaskHandle {
 export interface RunOptions {
   readonly execute: boolean;
   readonly keepUp: boolean;
+  readonly failFast: boolean;
 }
 
 export interface PipelineContext {

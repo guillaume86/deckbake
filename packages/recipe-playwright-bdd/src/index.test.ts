@@ -95,7 +95,7 @@ function setupRunnerMock(deck: Deck, expectedTag: string) {
       deck,
       services,
       logger: createLogger(),
-      runOptions: { execute: true, keepUp: false },
+      runOptions: { execute: true, keepUp: false, failFast: false },
     }),
     deck.slides[0]!,
   );
@@ -213,7 +213,7 @@ describe('recipe-playwright-bdd / configResolved', () => {
       deck,
       services: createServiceRegistry(),
       logger: createLogger(),
-      runOptions: { execute: true, keepUp: false },
+      runOptions: { execute: true, keepUp: false, failFast: false },
     });
 
     await playwrightBdd().configResolved?.(ctx);
@@ -241,7 +241,7 @@ describe('recipe-playwright-bdd / configResolved', () => {
       deck,
       services: createServiceRegistry(),
       logger: createLogger(),
-      runOptions: { execute: false, keepUp: false },
+      runOptions: { execute: false, keepUp: false, failFast: false },
     });
 
     await playwrightBdd().configResolved?.(ctx);
@@ -260,7 +260,7 @@ describe('recipe-playwright-bdd / configResolved', () => {
       deck,
       services: createServiceRegistry(),
       logger: createLogger(),
-      runOptions: { execute: true, keepUp: false },
+      runOptions: { execute: true, keepUp: false, failFast: false },
     });
 
     await playwrightBdd({ via: 'compose:my-browser' }).configResolved?.(ctx);
@@ -433,7 +433,7 @@ describe('recipe-playwright-bdd / record', () => {
         deck,
         services,
         logger: createLogger(),
-        runOptions: { execute: true, keepUp: false },
+        runOptions: { execute: true, keepUp: false, failFast: false },
       }),
       deck.slides[0]!,
     );

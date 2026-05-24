@@ -53,7 +53,7 @@ function makeCtxWithFakeExec(deck: Deck, stdout: string) {
       deck,
       services,
       logger: createLogger(),
-      runOptions: { execute: true, keepUp: false },
+      runOptions: { execute: true, keepUp: false, failFast: false },
     }),
     deck.slides[0]!,
   );

@@ -72,6 +72,10 @@ export function compose(opts: ComposeOptions): DeckbakePlugin {
           driver: 'compose',
           name: svc,
           exec: composeExec({ service: svc, baseArgs, mounts }),
+          // `-it` (TTY + STDIN) is the right form for interactive callers
+          // like recipe-asciinema's pty driver; the non-interactive `exec`
+          // above uses `-T` instead.
+          interactiveShellPrefix: ['docker', ...baseArgs, 'exec', '-it', svc],
         });
       }
     },

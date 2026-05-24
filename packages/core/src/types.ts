@@ -92,6 +92,13 @@ export interface ServiceHandle {
   readonly driver: string;
   readonly name: string;
   readonly exec?: ExecFn;
+  // Command-line prefix that, prepended to a logical interactive command,
+  // dispatches it to this service with a TTY attached. driver-local omits
+  // it (recorder spawns the shell directly); driver-compose sets it to the
+  // `docker compose ... exec -it <svc>` form so a host-side pty can drive
+  // a process inside the container. Recipe plugins read this via
+  // ctx.services.require(via) and prepend it to their own shell command.
+  readonly interactiveShellPrefix?: readonly string[];
   readonly [key: string]: unknown;
 }
 

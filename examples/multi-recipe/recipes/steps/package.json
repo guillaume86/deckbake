@@ -1,8 +1,9 @@
 {
-  "name": "multi-recipe-playwright-runner",
+  "name": "multi-recipe-steps",
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "description": "Step impls + runtime deps for @deckbake/recipe-playwright-bdd. The recipe stages this package.json into its container build context.",
   "dependencies": {
     "@cucumber/cucumber": "^11.0.0",
     "@playwright/test": "1.49.0",

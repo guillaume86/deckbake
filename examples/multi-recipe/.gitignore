@@ -1,8 +1,15 @@
-.deckbake/
+# Phase 10: artifacts live in `public/deckbake/` (covered by the
+# repo-root .gitignore) and the `.deckbake/` working area (also covered).
+# Local entries cover anything inside this example's tree that the
+# repo-root globs miss.
+
+# Synth feature files written by recipe-playwright-bdd during inline
+# gherkin runs. The recipe cleans them up on success/failure, but a
+# crashed build can leave artifacts behind.
+recipes/.synth/
+
+# Local node_modules.
 node_modules/
-slides/dist/
-slides/public/casts/*.cast
-slides/public/sql/*.json
-slides/public/videos/*.webm
-slides/public/videos/*.vtt
-slides/public/videos/*.timeline.json
+
+# Slidev build output (when `slidev build` runs).
+dist/

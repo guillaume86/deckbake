@@ -606,15 +606,25 @@ migrate to the project-root model from [UX.md](UX.md).
 
 ## Phase 9 — Mpleo-demos migration
 
-**Status**: partial. Migration shipped in the mpleo-demos sibling
-repo (16 commits on its new orphan `main`; `legacy/main` preserved).
-Asciinema 2/2 + sqlcmd 1/4 recipes green end-to-end against the
-migrated stack. Playwright-bdd 2/2 + sqlcmd 3/4 downstream blocked
-on one outstanding gap: the auto-generated playwright service
-override doesn't pass host env vars (e.g. `MPLEO_SA_PASSWORD`) to
-the runner; documented workaround is per-recipe `env:` blocks in
-the consumer's slides.md. Iteration surfaced two deckbake-side
-fixes that shipped on deckbake `main`:
+**Status**: deckbake-side complete. Migration shipped in the
+mpleo-demos sibling repo (17+ commits on its new orphan `main`;
+`legacy/main` preserved). The recipe contract no longer has any gaps
+against the canonical consumer's needs; what remains is a consumer-side
+step-impl quirk in mpleo-demos's playwright steps (a page-context
+lifecycle issue where `signIn()`'s `page.goto("/login")` resolves
+against an empty base URL because the per-scenario hooks open a fresh
+page after the tenant step has run). That's mpleo-side cleanup, not a
+deckbake contract gap.
+
+End-to-end status against the migrated stack (with all three host env
+vars set):
+- asciinema 2/2 green
+- sqlcmd 1/4 green standalone; 3/4 downstream-blocked on the
+  playwright recipes
+- playwright-bdd 0/2 — gets through the env passthrough, fails inside
+  the migrated `MpleoApp.signIn` step impl
+
+Iteration surfaced three deckbake-side fixes that shipped on `main`:
 - `feat(cli): skip install when package is already resolvable`
   (`8ff70cf`) — lets file: deps + unpublished workspaces dogfood
   the CLI; the consumer's package.json file: links resolve before
@@ -624,6 +634,10 @@ fixes that shipped on deckbake `main`:
   peerDependency was already `^1.60.0` but the Dockerfile pinned
   the old base, so playwright printed its "update the docker
   image" banner instead of running tests.
+- `feat(recipe-playwright-bdd): plugin-level env on PlaywrightBddOptions`
+  (`05b6e7b`) — closes the per-slide-env duplication gap. Consumers
+  forward host secrets like `MPLEO_SA_PASSWORD` once in
+  `deckbake.config.ts`; per-slide `recipe.env` still wins per key.
 
 **Goal**: the canonical consumer (see USECASES.md) uses deckbake; its
 `runner/` directory is deleted; the project lives at its repo root as

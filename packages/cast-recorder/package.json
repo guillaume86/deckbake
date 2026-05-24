@@ -1,0 +1,26 @@
+{
+  "name": "@deckbake/cast-recorder",
+  "version": "0.0.0",
+  "description": "Terminal cast recorder for deckbake: tape DSL parser, node-pty runner, asciicast v2 writer. Node port of asciinema-automation.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "node-pty": "^1.0.0"
+  }
+}

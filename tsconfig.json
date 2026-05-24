@@ -1,6 +1,7 @@
 {
   "files": [],
   "references": [
+    { "path": "./packages/cast-recorder" },
     { "path": "./packages/core" },
     { "path": "./packages/deckbake" },
     { "path": "./packages/driver-compose" },

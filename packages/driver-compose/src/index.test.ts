@@ -1,4 +1,6 @@
-import { resolve } from 'node:path';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import {
   createLogger,
   createPipelineContext,
@@ -7,7 +9,7 @@ import {
   type ExecResult,
   type RunOptions,
 } from '@deckbake/core';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { runSpawnMock } = vi.hoisted(() => ({
   runSpawnMock:
@@ -227,6 +229,94 @@ describe('compose() — buildEnd', () => {
 
     await driver.buildStart?.(ctx);
     await expect(driver.buildEnd?.(ctx, summary)).resolves.toBeUndefined();
+  });
+});
+
+describe('compose() — override auto-discovery', () => {
+  let tmpDeck = '';
+
+  beforeEach(async () => {
+    tmpDeck = await mkdtemp(join(tmpdir(), 'driver-compose-overrides-'));
+    await writeFile(join(tmpDeck, 'compose.yaml'), 'services: {}\n');
+  });
+
+  afterEach(async () => {
+    await rm(tmpDeck, { recursive: true, force: true });
+  });
+
+  function deckOnTmp(): Deck {
+    return {
+      name: 'test',
+      path: join(tmpDeck, 'slides.md'),
+      dir: tmpDeck,
+      publicDir: 'public',
+      outDir: 'out',
+      slides: [],
+      headmatter: {},
+    };
+  }
+
+  it('appends -f for each .deckbake/*.compose.yaml in alphabetical order', async () => {
+    const dotDeckbake = join(tmpDeck, '.deckbake');
+    await mkdir(dotDeckbake, { recursive: true });
+    await writeFile(join(dotDeckbake, 'b-recipe.compose.yaml'), 'services: {}');
+    await writeFile(join(dotDeckbake, 'a-recipe.compose.yaml'), 'services: {}');
+    // Files not matching the suffix are ignored.
+    await writeFile(join(dotDeckbake, 'ignored.yaml'), 'services: {}');
+    await writeFile(join(dotDeckbake, 'something.txt'), 'noise');
+
+    runSpawnMock.mockResolvedValueOnce(ok());
+    const ctx = makeCtx({ execute: true, keepUp: false }, deckOnTmp());
+    const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
+
+    await driver.buildStart?.(ctx);
+
+    const argv = callArgv(0);
+    // Two -f flags after the main file: a-recipe, then b-recipe (alphabetical).
+    const mainIdx = argv.findIndex((a) => a.endsWith('compose.yaml')); // first compose.yaml
+    expect(argv[mainIdx + 1]).toBe('-f');
+    expect(argv[mainIdx + 2]).toMatch(/a-recipe\.compose\.yaml$/);
+    expect(argv[mainIdx + 3]).toBe('-f');
+    expect(argv[mainIdx + 4]).toMatch(/b-recipe\.compose\.yaml$/);
+    // ignored.yaml + something.txt are absent.
+    expect(argv.some((a) => a.endsWith('ignored.yaml'))).toBe(false);
+    expect(argv.some((a) => a.endsWith('something.txt'))).toBe(false);
+  });
+
+  it('runs without overrides when .deckbake/ is absent', async () => {
+    runSpawnMock.mockResolvedValueOnce(ok());
+    const ctx = makeCtx({ execute: true, keepUp: false }, deckOnTmp());
+    const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
+
+    await driver.buildStart?.(ctx);
+
+    const argv = callArgv(0);
+    // Exactly one -f (the main compose file), no overrides.
+    expect(argv.filter((a) => a === '-f')).toHaveLength(1);
+  });
+
+  it('uses the override-augmented argv on down as well', async () => {
+    const dotDeckbake = join(tmpDeck, '.deckbake');
+    await mkdir(dotDeckbake, { recursive: true });
+    await writeFile(join(dotDeckbake, 'x.compose.yaml'), 'services: {}');
+
+    runSpawnMock.mockResolvedValueOnce(ok()); // up
+    runSpawnMock.mockResolvedValueOnce(ok()); // down
+    const ctx = makeCtx({ execute: true, keepUp: false }, deckOnTmp());
+    const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
+
+    await driver.buildStart?.(ctx);
+    await driver.buildEnd?.(ctx, {
+      recorded: 0,
+      skipped: 0,
+      failed: 0,
+      totalMs: 0,
+      perKind: {},
+    });
+
+    const downArgv = callArgv(1);
+    expect(downArgv).toContain('down');
+    expect(downArgv.some((a) => a.endsWith('x.compose.yaml'))).toBe(true);
   });
 });
 

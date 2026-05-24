@@ -70,6 +70,12 @@ export function createLogger(opts: CreateLoggerOptions = {}): Logger {
     info(msg) {
       writeOut(`${msg}\n`);
     },
+    success(msg) {
+      writeOut(`  ${c.green('✓')} ${msg}\n`);
+    },
+    notice(msg) {
+      writeOut(`  ${c.yellow('⚠')} ${msg}\n`);
+    },
     warn(msg) {
       writeErr(`${c.dim(PREFIX)} ${c.yellow('warn:')} ${msg}\n`);
     },

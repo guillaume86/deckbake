@@ -44,6 +44,8 @@ function silentLogger(): Logger {
   return {
     step: vi.fn(),
     info: vi.fn(),
+    success: vi.fn(),
+    notice: vi.fn(),
     warn: vi.fn(),
     error: vi.fn(),
     section: vi.fn(),

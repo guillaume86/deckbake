@@ -54,6 +54,20 @@ describe('createLogger', () => {
     expect(out.buffer).toContain('───');
   });
 
+  it('success() emits indented green-check sub-line', () => {
+    const out = fakeStream();
+    const logger = createLogger({ stream: out, tty: false });
+    logger.success('added to slides.md');
+    expect(out.buffer).toBe('  ✓ added to slides.md\n');
+  });
+
+  it('notice() emits indented yellow-warning sub-line', () => {
+    const out = fakeStream();
+    const logger = createLogger({ stream: out, tty: false });
+    logger.notice('wrote a commented block');
+    expect(out.buffer).toBe('  ⚠ wrote a commented block\n');
+  });
+
   it('silent: true suppresses every stream', () => {
     const out = fakeStream();
     const err = fakeStream();
@@ -65,6 +79,8 @@ describe('createLogger', () => {
     });
     logger.step('a');
     logger.info('b');
+    logger.success('s');
+    logger.notice('n');
     logger.warn('c');
     logger.error('d');
     logger.section('e');

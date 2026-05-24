@@ -92,13 +92,15 @@ export async function runRemove(opts: RemoveOptions): Promise<void> {
     );
   }
 
-  logger.info(`==> uninstalling ${pkgName}`);
+  logger.section(`Removing ${pkgName}`);
+  logger.info(`  uninstalling ${pkgName}...`);
   uninstallPackage(opts.projectDir, pkgName);
+  logger.success(`uninstalled ${pkgName}`);
 
   const removed = await removeAddon(opts.deckPath, pkgName);
   if (removed.changed)
-    logger.info(`==> removed '${pkgName}' from slides.md addons:`);
+    logger.success(`removed ${pkgName} from slides.md addons:`);
 
   await stripConfigBlock(opts.projectDir, pkgName);
-  logger.info(`==> stripped any commented config block for ${pkgName}`);
+  logger.success(`stripped any commented config block for ${pkgName}`);
 }

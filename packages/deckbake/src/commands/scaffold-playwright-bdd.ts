@@ -192,24 +192,24 @@ export async function scaffoldPlaywrightBdd(
   // .gitignore — append .deckbake/ if missing.
   if (await ensureGitignore(opts.projectDir)) {
     results.created.push(join(opts.projectDir, '.gitignore'));
-    logger.info("==> added '.deckbake/' to .gitignore");
+    logger.success("added '.deckbake/' to .gitignore");
   }
 
   // pnpm-workspace.yaml — add recipes/steps if pnpm detected.
   if (await ensurePnpmWorkspace(opts.projectDir)) {
     results.created.push(join(opts.projectDir, 'pnpm-workspace.yaml'));
-    logger.info("==> added 'recipes/steps' to pnpm-workspace.yaml");
+    logger.success("added 'recipes/steps' to pnpm-workspace.yaml");
   }
 
   // slides.md addons + example slide.
   const r = await addAddon(opts.deckPath, '@deckbake/recipe-playwright-bdd');
   if (r.changed) {
-    logger.info(
-      "==> added '@deckbake/recipe-playwright-bdd' to slides.md addons:",
+    logger.success(
+      "added '@deckbake/recipe-playwright-bdd' to slides.md addons:",
     );
   }
   if (opts.withExample && (await appendExampleSlide(opts.deckPath))) {
-    logger.info('==> appended example playwright-bdd slide to the deck');
+    logger.success('appended example playwright-bdd slide to the deck');
   }
 
   return results;

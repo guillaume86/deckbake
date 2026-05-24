@@ -116,6 +116,14 @@ export interface ServiceRegistry {
 export interface Logger {
   step(msg: string): void;
   info(msg: string): void;
+  // Indented "  ✓ <msg>" sub-line (green glyph in TTY mode). Used by
+  // scaffold commands under a `section()` header to mark each
+  // completed sub-action.
+  success(msg: string): void;
+  // Indented "  ⚠ <msg>" sub-line (yellow glyph). Same usage pattern
+  // as `success()` but signals a notice the user might want to act on
+  // (existing file left untouched, auto-add recursion fired, etc.).
+  notice(msg: string): void;
   warn(msg: string): void;
   error(msg: string): void;
   // Heading-style divider, e.g. "── Spinning up compose stack ──".

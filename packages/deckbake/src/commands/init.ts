@@ -95,21 +95,19 @@ async function updatePackageScripts(
 
   if (!pkg.scripts['build:deck']) {
     pkg.scripts['build:deck'] = 'deckbake build';
-    logger.info("==> added 'build:deck' script to package.json");
+    logger.success("added 'build:deck' script to package.json");
   }
 
   const existingBuild = pkg.scripts['build'];
   if (existingBuild === undefined) {
     pkg.scripts['build'] = 'deckbake build && slidev build';
-    logger.info("==> added 'build' script to package.json");
+    logger.success("added 'build' script to package.json");
   } else if (existingBuild === 'slidev build') {
     pkg.scripts['build'] = 'deckbake build && slidev build';
-    logger.info(
-      "==> rewrote 'build' script to bake artefacts before exporting",
-    );
+    logger.success("rewrote 'build' script to bake artefacts before exporting");
   } else {
-    logger.info(
-      `==> existing 'build' script (${existingBuild}) left untouched — prepend 'deckbake build && ' yourself if you want pre-bake`,
+    logger.notice(
+      `existing 'build' script (${existingBuild}) left untouched — prepend 'deckbake build && ' yourself if you want pre-bake`,
     );
   }
 
@@ -133,11 +131,13 @@ export async function runInit(opts: InitOptions): Promise<void> {
 
   await assertSlidevProject(opts);
 
+  logger.section('Initialising deckbake');
   if (isDeckbakeResolvable(opts.projectDir)) {
-    logger.info('==> deckbake already installed; skipping install');
+    logger.success('deckbake already installed; skipping install');
   } else {
-    logger.info('==> installing deckbake');
+    logger.info('  installing deckbake...');
     installMetapackage(opts.projectDir);
+    logger.success('installed deckbake');
   }
 
   // Wire up the default recipe + example slide.
@@ -149,10 +149,11 @@ export async function runInit(opts: InitOptions): Promise<void> {
     ...(opts.silent !== undefined ? { silent: opts.silent } : {}),
   });
 
+  logger.section('Wiring init defaults');
   await updatePackageScripts(opts.projectDir, logger);
   const gitignoreChanged = await ensureGitignoreEntry(opts.projectDir);
   if (gitignoreChanged)
-    logger.info("==> added 'public/deckbake/' to .gitignore");
+    logger.success("added 'public/deckbake/' to .gitignore");
 
-  logger.info('==> done. next: pnpm build:deck && pnpm dev');
+  logger.info('\nDone. next: pnpm build:deck && pnpm dev');
 }

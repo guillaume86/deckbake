@@ -190,6 +190,8 @@ export async function runAdd(opts: AddOptions): Promise<AddResult> {
   let metadata: PluginMetadata | null = null;
   const autoAdded: string[] = [];
 
+  logger.section(`Adding ${opts.name}`);
+
   // Try installation candidates in order. We probe disk first — if the
   // package is already resolvable (via file: dep, prior `pnpm add`, etc.)
   // we skip the install and proceed with the rest of the add flow. This
@@ -200,20 +202,21 @@ export async function runAdd(opts: AddOptions): Promise<AddResult> {
     try {
       const preInstalled = await readPluginMetadata(opts.projectDir, candidate);
       if (preInstalled) {
-        logger.info(`==> ${candidate} already installed; skipping install`);
+        logger.success(`${candidate} already installed; skipping install`);
         metadata = preInstalled;
         pkgName = candidate;
         break;
       }
-      logger.info(`==> installing ${candidate}`);
+      logger.info(`  installing ${candidate}...`);
       installPackage(opts.projectDir, candidate);
       metadata = await readPluginMetadata(opts.projectDir, candidate);
       if (metadata) {
         pkgName = candidate;
+        logger.success(`installed ${candidate}`);
         break;
       }
-      logger.info(
-        `==> ${candidate} installed but has no 'deckbake' metadata; trying next`,
+      logger.notice(
+        `${candidate} installed but has no 'deckbake' metadata; trying next`,
       );
     } catch (err) {
       lastError = err;
@@ -233,7 +236,7 @@ export async function runAdd(opts: AddOptions): Promise<AddResult> {
   // own slides.md edits below).
   if (!special && metadata.kind != null && metadata.kind !== '') {
     const r = await addAddon(opts.deckPath, pkgName);
-    if (r.changed) logger.info(`==> added '${pkgName}' to slides.md addons:`);
+    if (r.changed) logger.success(`added ${pkgName} to slides.md addons:`);
   }
 
   // Auto-add missing-capability drivers. We don't try to detect which
@@ -247,9 +250,7 @@ export async function runAdd(opts: AddOptions): Promise<AddResult> {
     if (!driver) continue;
     if (driver === '@deckbake/driver-local') continue; // implicit; no install
     // Recurse for non-implicit drivers we know how to supply.
-    logger.info(
-      `==> ${pkgName} requires capability '${cap}'; auto-adding ${driver}`,
-    );
+    logger.notice(`requires capability '${cap}' — auto-adding ${driver}`);
     const subOpts: AddOptions = {
       projectDir: opts.projectDir,
       deckPath: opts.deckPath,
@@ -264,8 +265,8 @@ export async function runAdd(opts: AddOptions): Promise<AddResult> {
   // Complicated plugins → commented configHint block.
   if (metadata.autoWire === false && metadata.configHint) {
     await ensureConfigWithHint(opts.projectDir, pkgName, metadata.configHint);
-    logger.info(
-      `==> ${pkgName} needs explicit config — wrote a commented block to deckbake.config.ts`,
+    logger.notice(
+      `${pkgName} needs explicit config — wrote a commented block to deckbake.config.ts`,
     );
   }
 
@@ -277,7 +278,7 @@ export async function runAdd(opts: AddOptions): Promise<AddResult> {
     metadata.kind !== ''
   ) {
     await appendExampleSlide(opts.deckPath, metadata.kind);
-    logger.info(`==> appended an example '${metadata.kind}' slide to the deck`);
+    logger.success(`appended an example '${metadata.kind}' slide to the deck`);
   }
 
   // Special-scaffold handlers — recipe-specific post-install setup that

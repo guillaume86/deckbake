@@ -1,10 +1,20 @@
 import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { runTape } from '@deckbake/cast-recorder';
 import type { ArtifactDefaults, DeckbakePlugin } from '@deckbake/core';
 
 export interface AsciinemaOptions {
   readonly via: string;
   readonly tapesDir?: string;
+  // PTY size for the recording. Defaults match the old asciinema v2 flags
+  // (`--cols 100 --rows 30`) the Phase 1 plugin shelled out to.
+  readonly cols?: number;
+  readonly rows?: number;
+  // Shell to spawn inside the (optional) interactive-shell prefix.
+  // Defaults to bash.
+  readonly shell?: string;
+  // Per-`#$ expect` timeout (ms). Mirrors asciinema-automation's --timeout.
+  readonly expectTimeoutMs?: number;
 }
 
 const ARTIFACT_DEFAULTS: ArtifactDefaults = { subdir: 'casts', ext: 'cast' };
@@ -26,27 +36,29 @@ export function asciinema(opts: AsciinemaOptions): DeckbakePlugin {
       return [];
     },
     async record(ctx, recipe) {
-      const start = Date.now();
       const tape = recipe.options['tape'] as string;
       const tapePath = resolveTape(ctx.deck.dir, tapesDir, tape);
       const castPath = ctx.resolveArtifact(recipe, ARTIFACT_DEFAULTS);
       await ctx.mkdirArtifactParent(castPath);
-      await ctx.exec(
-        [
-          'asciinema-automation',
-          '--timeout',
-          '600',
-          '--asciinema-arguments',
-          '--overwrite --cols 100 --rows 30',
-          tapePath,
-          castPath,
-        ],
-        { via: opts.via },
-      );
+
+      const service = ctx.services.require(opts.via);
+      const prefix = service.interactiveShellPrefix ?? [];
+      const shell = opts.shell ?? 'bash';
+      const shellCmd = [...prefix, shell];
+
+      const result = await runTape({
+        tapePath,
+        castPath,
+        shellCmd,
+        cols: opts.cols ?? 100,
+        rows: opts.rows ?? 30,
+        expectTimeoutMs: opts.expectTimeoutMs ?? 600_000,
+      });
+
       return {
-        artifact: castPath,
-        bytes: 0,
-        durationMs: Date.now() - start,
+        artifact: result.castPath,
+        bytes: result.bytes,
+        durationMs: result.durationMs,
       };
     },
   };

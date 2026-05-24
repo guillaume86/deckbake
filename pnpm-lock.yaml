@@ -116,6 +116,9 @@ importers:
 
   packages/recipe-asciinema:
     dependencies:
+      '@deckbake/cast-recorder':
+        specifier: workspace:*
+        version: link:../cast-recorder
       '@deckbake/core':
         specifier: workspace:*
         version: link:../core

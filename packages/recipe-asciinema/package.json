@@ -30,6 +30,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@deckbake/cast-recorder": "workspace:*",
     "@deckbake/core": "workspace:*",
     "asciinema-player": "^3.15.1"
   }

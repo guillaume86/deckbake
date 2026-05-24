@@ -20,7 +20,7 @@
 # binaries). Container-side `npm install` produces Linux-native
 # node_modules at build time.
 
-FROM mcr.microsoft.com/playwright:v1.49.0-jammy
+FROM mcr.microsoft.com/playwright:v1.60.0-jammy
 
 WORKDIR /work
 

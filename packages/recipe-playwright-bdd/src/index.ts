@@ -1,54 +1,53 @@
 // recipe-playwright-bdd — browser recording via Playwright + BDD, with
-// the <BrowserCast> player.
+// the <BrowserCast> Slidev component.
+//
+// Phase 10 design (see PHASES.md + BUILD-MODEL.md):
+//   - The recipe owns the runtime. It ships a Dockerfile + entrypoint
+//     under `image/`, staged into `<deck.dir>/.deckbake/playwright-runner/`
+//     at the recipe's configResolved hook.
+//   - The recipe writes `.deckbake/playwright-bdd.compose.yaml` (an
+//     override) at the same hook. Driver-compose's `compose-overrides`
+//     capability globs `.deckbake/*.compose.yaml` and `-f`s every match
+//     at `docker compose up --build` time.
+//   - Consumer's `recipes/steps/package.json` is the source of truth for
+//     runtime deps (playwright-bdd, @cucumber/cucumber, @playwright/test,
+//     plus any project-specific extras like mouse-helper). The Dockerfile
+//     copies it in and `npm install`s on Linux inside the container —
+//     consumer's host node_modules NEVER cross the bind-mount boundary.
+//   - Container paths are image-fixed (`/work/features`, `/work/steps`,
+//     `/out`); host paths are deckbake-fixed (`recipes/`, `recipes/steps/`,
+//     `.deckbake/playwright-out/`). No PathPair, no recipe path options.
 //
 // Recipe shape:
 //   recipe:
 //     playwright-bdd:
-//       feature: cost-centers.feature     # OR `gherkin: |` (inline synth)
-//       tag: cost-centers                 # optional; defaults to basename(feature)
-//       artifact: cost-centers.webm       # optional; defaults to <tag>.webm
-//       env:                              # optional; passed verbatim to runner
-//         TENANT: foo
-//         STORAGE_STATE: /shared/auth.json
+//       feature: cost-centers.feature  # OR `gherkin: |` (inline synth)
+//       tag: cost-centers              # optional; default basename(feature)
+//       artifact: cost-centers.webm    # optional
+//       env:                           # optional; passed verbatim to runner
+//         MPLEO_BASE_URL: http://web
 //
-// The plugin does NOT ship a runner image. It dispatches an exec via
-// `via:` against whatever playwright service the consumer wires in. The
-// runner must:
-//   - honour these plugin-owned env vars:
-//       DECKBAKE_TAG          the @<tag> to grep features by
-//       DECKBAKE_OUT_DIR      container path to write <tag>.webm under
-//       DECKBAKE_FEATURES_DIR container path the runner globs for *.feature
-//       DECKBAKE_STEPS_DIR    container path for step impls
-//   - honour any vars from the recipe's `env:` block, passed verbatim
-//   - write <DECKBAKE_TAG>.webm to <DECKBAKE_OUT_DIR>; sidecars optional
-//     (<tag>.chapters.vtt, <tag>.timeline.json)
-//   - exit non-zero on test failure (ExecError bubbles)
-//
-// Reserved env prefix: `DECKBAKE_*`. Recipes cannot set keys with this
-// prefix; validate-time rejects collisions.
+// Plugin-internal entrypoint contract:
+//   docker compose exec <service> /entrypoint.sh <tag>
+// (No env transport for the tag — positional arg only.)
 
 import { existsSync } from 'node:fs';
-import { copyFile, stat } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { copyFile, mkdir, stat } from 'node:fs/promises';
+import { isAbsolute, join, resolve as resolvePath } from 'node:path';
 import type { ArtifactDefaults, DeckbakePlugin } from '@deckbake/core';
+import { resolvePaths, stageRunner } from './stage.js';
 import { type SynthFeatureHandle, writeSynthFeature } from './synth-feature.js';
 
-// A path that may differ host-vs-container (driver-compose dispatches
-// `exec` inside a container, but the plugin reads outputs on the host).
-// Plain strings are used identically on both sides (driver-local).
-export type PathPair =
-  | string
-  | { readonly host: string; readonly container: string };
-
 export interface PlaywrightBddOptions {
-  readonly via: string;
-  readonly featuresDir?: PathPair;
-  readonly stepsDir?: PathPair;
-  readonly outDir?: PathPair;
-  // Argv the runner answers to. The plugin invokes it with no extra args
-  // and supplies all config via env. Default assumes a `playwright-runner`
-  // entry on PATH inside the service.
-  readonly command?: readonly string[];
+  // Service handle to dispatch into. Defaults to 'compose:playwright' — the
+  // recipe writes a `playwright` service into the auto-discovered override.
+  // Override to retarget the service name; the override is regenerated to
+  // match.
+  readonly via?: string;
+  // Output directory on host (relative to deck.dir). Defaults to
+  // '.deckbake/playwright-out'. Honoured both for finding the runner's
+  // webm and for the bind-mount in the generated compose override.
+  readonly outDir?: string;
 }
 
 const ARTIFACT_DEFAULTS: ArtifactDefaults = {
@@ -56,29 +55,17 @@ const ARTIFACT_DEFAULTS: ArtifactDefaults = {
   ext: 'webm',
 };
 
-interface ResolvedPair {
-  readonly host: string;
-  readonly container: string;
-}
+const DEFAULT_VIA = 'compose:playwright';
 
-export function playwrightBdd(opts: PlaywrightBddOptions): DeckbakePlugin {
-  const command = opts.command ?? ['playwright-runner'];
+export function playwrightBdd(opts: PlaywrightBddOptions = {}): DeckbakePlugin {
+  const via = opts.via ?? DEFAULT_VIA;
+  const serviceName = via.includes(':') ? via.split(':')[1]! : via;
 
   return {
     name: 'recipe-playwright-bdd',
     kind: 'playwright-bdd',
-    // Provisional — Phase 10 (proper redesign) may surface a missing
-    // capability name (e.g. bind-mount-translation). Today the recipe's
-    // only driver interaction is ctx.exec with env vars.
-    capabilities: { requires: ['exec'] },
+    capabilities: { requires: ['compose-overrides'] },
     validate(recipe, ctx) {
-      const featuresDir = resolvePair(
-        opts.featuresDir,
-        'features',
-        ctx.deck.dir,
-      );
-      const stepsDir = resolvePair(opts.stepsDir, 'steps', ctx.deck.dir);
-
       const issues: string[] = [];
 
       const feature = recipe.options['feature'];
@@ -92,18 +79,13 @@ export function playwrightBdd(opts: PlaywrightBddOptions): DeckbakePlugin {
       }
 
       if (hasFeature) {
-        const filePath = join(featuresDir.host, feature as string);
+        const { featuresDirHost } = resolvePaths(ctx.deck.dir);
+        const filePath = join(featuresDirHost, feature as string);
         if (!existsSync(filePath)) {
           issues.push(
             `recipe.playwright-bdd.feature: file not found (${filePath})`,
           );
         }
-      }
-
-      if (!existsSync(stepsDir.host)) {
-        issues.push(
-          `recipe.playwright-bdd: stepsDir not found (${stepsDir.host})`,
-        );
       }
 
       const recipeEnv = recipe.options['env'];
@@ -121,11 +103,6 @@ export function playwrightBdd(opts: PlaywrightBddOptions): DeckbakePlugin {
             if (typeof v !== 'string') {
               issues.push(`recipe.playwright-bdd.env.${k}: expected a string`);
             }
-            if (k.startsWith('DECKBAKE_')) {
-              issues.push(
-                `recipe.playwright-bdd.env.${k}: reserved prefix DECKBAKE_*`,
-              );
-            }
           }
         }
       }
@@ -137,76 +114,84 @@ export function playwrightBdd(opts: PlaywrightBddOptions): DeckbakePlugin {
 
       return issues;
     },
+    async configResolved(ctx) {
+      // Dry-run short-circuit: nothing to stage if we're not going to
+      // actually build/run. Keeps `deckbake build` Docker-free for fast
+      // author iteration, mirroring driver-compose's own dry-run behaviour.
+      if (!ctx.runOptions.execute) return;
+
+      const customOut = opts.outDir;
+      const outMountHost = customOut
+        ? customOut.startsWith('./') || isAbsolute(customOut)
+          ? customOut
+          : `./${customOut}`
+        : './.deckbake/playwright-out';
+
+      await stageRunner({
+        deckDir: ctx.deck.dir,
+        serviceName,
+        outMount: { host: outMountHost, container: '/out' },
+      });
+    },
     async record(ctx, recipe) {
       const start = Date.now();
-      const featuresDir = resolvePair(
-        opts.featuresDir,
-        'features',
-        ctx.deck.dir,
-      );
-      const stepsDir = resolvePair(opts.stepsDir, 'steps', ctx.deck.dir);
-      const outDir = resolvePair(
-        opts.outDir,
-        join('.deckbake', 'playwright-out'),
-        ctx.deck.dir,
-      );
+      const paths = resolvePaths(ctx.deck.dir);
+      const outDirHost = opts.outDir
+        ? isAbsolute(opts.outDir)
+          ? opts.outDir
+          : join(ctx.deck.dir, opts.outDir)
+        : paths.outDirHost;
 
       const tag = deriveTag(recipe);
       const artifactPath = ctx.resolveArtifact(recipe, ARTIFACT_DEFAULTS);
       await ctx.mkdirArtifactParent(artifactPath);
 
-      // Ensure host-side outDir exists before exec; compose bind mounts
-      // need the dir to exist or docker creates it root-owned.
-      const { mkdir } = await import('node:fs/promises');
-      await mkdir(outDir.host, { recursive: true });
+      // Ensure host-side outDir exists before exec; without it docker
+      // creates the bind-mount target root-owned on Linux hosts.
+      await mkdir(outDirHost, { recursive: true });
 
       let synth: SynthFeatureHandle | undefined;
       const gherkin = recipe.options['gherkin'];
       if (typeof gherkin === 'string' && gherkin.length > 0) {
+        await mkdir(paths.synthDirHost, { recursive: true });
         synth = await writeSynthFeature({
-          featuresDirHost: featuresDir.host,
+          featuresDirHost: paths.featuresDirHost,
           tag,
           gherkin,
         });
       }
 
-      const env: Record<string, string> = {
-        DECKBAKE_TAG: tag,
-        DECKBAKE_OUT_DIR: outDir.container,
-        DECKBAKE_FEATURES_DIR: featuresDir.container,
-        DECKBAKE_STEPS_DIR: stepsDir.container,
-      };
       const recipeEnv = recipe.options['env'] as
         | Record<string, string>
         | undefined;
-      if (recipeEnv) Object.assign(env, recipeEnv);
 
       try {
-        await ctx.exec(command, { via: opts.via, env });
+        await ctx.exec(['/entrypoint.sh', tag], {
+          via,
+          ...(recipeEnv ? { env: recipeEnv } : {}),
+        });
       } finally {
         if (synth) await synth.cleanup();
       }
 
-      // Collect outputs. `<tag>.webm` is required; sidecars are best-effort.
-      const srcWebm = join(outDir.host, `${tag}.webm`);
+      const srcWebm = join(outDirHost, `${tag}.webm`);
       if (!existsSync(srcWebm)) {
         throw new Error(
-          `recipe.playwright-bdd: runner produced no ${tag}.webm in ${outDir.host}`,
+          `recipe.playwright-bdd: runner produced no ${tag}.webm in ${outDirHost}`,
         );
       }
 
-      const { resolve } = await import('node:path');
-      const absArtifact = resolve(process.cwd(), artifactPath);
+      const absArtifact = resolvePath(process.cwd(), artifactPath);
       await copyFile(srcWebm, absArtifact);
       const sizeBytes = (await stat(absArtifact)).size;
 
-      // Sidecars land next to the artifact (same stem, different ext).
+      // Sidecars next to the artifact (same stem, different ext).
       const artifactStem = stripExt(absArtifact, '.webm');
       const sidecars = [
-        { ext: '.chapters.vtt', src: join(outDir.host, `${tag}.chapters.vtt`) },
+        { ext: '.chapters.vtt', src: join(outDirHost, `${tag}.chapters.vtt`) },
         {
           ext: '.timeline.json',
-          src: join(outDir.host, `${tag}.timeline.json`),
+          src: join(outDirHost, `${tag}.timeline.json`),
         },
       ];
       for (const s of sidecars) {
@@ -225,25 +210,6 @@ export function playwrightBdd(opts: PlaywrightBddOptions): DeckbakePlugin {
 }
 
 export default playwrightBdd;
-
-function resolvePair(
-  input: PathPair | undefined,
-  defaultRel: string,
-  deckDir: string,
-): ResolvedPair {
-  if (input === undefined) {
-    const host = isAbsolute(defaultRel)
-      ? defaultRel
-      : join(deckDir, defaultRel);
-    return { host, container: host };
-  }
-  if (typeof input === 'string') {
-    const host = isAbsolute(input) ? input : join(deckDir, input);
-    return { host, container: host };
-  }
-  const host = isAbsolute(input.host) ? input.host : join(deckDir, input.host);
-  return { host, container: input.container };
-}
 
 function deriveTag(recipe: {
   options: Readonly<Record<string, unknown>>;

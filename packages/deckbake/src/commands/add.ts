@@ -192,11 +192,21 @@ export async function runAdd(opts: AddOptions): Promise<AddResult> {
   let metadata: PluginMetadata | null = null;
   const autoAdded: string[] = [];
 
-  // Try installation candidates in order. We install before reading metadata
-  // because the package needs to be on disk to read its package.json.
+  // Try installation candidates in order. We probe disk first — if the
+  // package is already resolvable (via file: dep, prior `pnpm add`, etc.)
+  // we skip the install and proceed with the rest of the add flow. This
+  // makes re-runs idempotent and lets unpublished workspaces dogfood the
+  // CLI by pre-staging file: links in package.json.
   let lastError: unknown = null;
   for (const candidate of candidates) {
     try {
+      const preInstalled = await readPluginMetadata(opts.projectDir, candidate);
+      if (preInstalled) {
+        log(opts, `==> ${candidate} already installed; skipping install`);
+        metadata = preInstalled;
+        pkgName = candidate;
+        break;
+      }
       log(opts, `==> installing ${candidate}`);
       installPackage(opts.projectDir, candidate);
       metadata = await readPluginMetadata(opts.projectDir, candidate);

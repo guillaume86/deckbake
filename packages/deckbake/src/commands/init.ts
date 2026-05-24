@@ -11,6 +11,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { commandsFor, detectPm } from '../pm.js';
 import { runAdd } from './add.js';
@@ -55,7 +56,22 @@ async function assertSlidevProject(opts: InitOptions): Promise<void> {
   }
 }
 
+function isDeckbakeResolvable(projectDir: string): boolean {
+  try {
+    const resolver = createRequire(join(projectDir, 'package.json'));
+    resolver.resolve('deckbake/package.json');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function installMetapackage(projectDir: string): void {
+  // Skip install if deckbake is already on disk (file: dep, prior install,
+  // workspace link). Lets unpublished workspaces dogfood the CLI and makes
+  // re-runs of `deckbake init` idempotent.
+  if (isDeckbakeResolvable(projectDir)) return;
+
   const pm = detectPm(projectDir);
   const { add } = commandsFor(pm);
   const [bin, ...args] = [...add, 'deckbake'];
@@ -116,8 +132,12 @@ async function ensureGitignoreEntry(projectDir: string): Promise<boolean> {
 export async function runInit(opts: InitOptions): Promise<void> {
   await assertSlidevProject(opts);
 
-  log(opts, '==> installing deckbake');
-  installMetapackage(opts.projectDir);
+  if (isDeckbakeResolvable(opts.projectDir)) {
+    log(opts, '==> deckbake already installed; skipping install');
+  } else {
+    log(opts, '==> installing deckbake');
+    installMetapackage(opts.projectDir);
+  }
 
   // Wire up the default recipe + example slide.
   await runAdd({

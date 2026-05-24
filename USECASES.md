@@ -140,8 +140,10 @@ recipe:
     artifact: cost-centers.webm
 ```
 
-The asciinema plugin reads tapes from a configured `tapesDir`. The
-playwright-bdd plugin reads features from a configured `featuresDir`. SQL
+The asciinema plugin reads tapes from `recipes/` (override via the
+`tapesDir` factory option). The playwright-bdd plugin reads features
+from `recipes/*.feature` (no factory option — Phase 10 collapsed this
+to convention; step impls live alongside in `recipes/steps/`). SQL
 typically inlines — the queries are short.
 
 ### 6. Dry-run validation

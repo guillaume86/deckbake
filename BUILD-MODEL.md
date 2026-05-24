@@ -100,7 +100,7 @@ One recipe per kind. The recipe consumes named capabilities published
 by whichever driver the consumer wires up. The driver-recipe seam is a
 small, enforced capability contract:
 
-**Capability vocabulary today (two strings):**
+**Capability vocabulary today (three strings):**
 
 - **`exec`** — "run this argv with these env vars in this service and
   give me back stdout/stderr/exit-code." Universal: every driver
@@ -111,6 +111,13 @@ small, enforced capability contract:
   the host side. driver-compose returns
   `['docker', 'compose', ..., 'exec', '-it', svc]`; driver-local
   returns `[]` (empty — the recipe spawns the shell directly).
+- **`compose-overrides`** — "I accept recipe-supplied compose service
+  definitions and include them in my shared infrastructure." Used by
+  recipe-playwright-bdd (Phase 10), which writes a compose override
+  to `.deckbake/playwright-bdd.compose.yaml` at `configResolved`;
+  driver-compose globs `.deckbake/*.compose.yaml` at `buildStart` and
+  `-f`s every match. Only driver-compose provides it today; a future
+  driver of similar shape could too.
 
 That is the entire capability set, intentionally. New strings are
 added only when a *real* recipe needs to depend on a non-universal
@@ -158,16 +165,15 @@ flavours instead of fighting the abstraction. Probably never for v1.
 | `node-script` | `["exec"]` | Universal — works with any driver. |
 | `sqlcmd` | `["exec"]` | Consumer's runtime has to have `sqlcmd` on PATH; deckbake doesn't check that. |
 | `asciinema` | `["exec", "interactive-shell"]` | The interactive-shell capability is what makes the cross-driver story honest. |
-| `playwright-bdd` | `["exec"]` *(provisional)* | Recipe will be properly delimited later; today everything is consumer-config (PathPair, runner image). |
+| `playwright-bdd` | `["compose-overrides"]` | Recipe writes a compose service definition (`.deckbake/playwright-bdd.compose.yaml`) at `configResolved`; driver-compose auto-discovers it at `buildStart`. Compose-only by design; heavy browser stacks belong in containers. `compose-overrides` transitively implies `exec` (every driver providing the former provides the latter). |
 
-The playwright-bdd capability declaration is intentionally minimal.
-Reading [recipe-playwright-bdd/src/index.ts](packages/recipe-playwright-bdd/src/index.ts)
-end-to-end, the only driver interaction is `ctx.exec(command, { via, env })`.
-Everything else (paths, runner binary, bind mounts) is consumer-config.
-The "BrowserRunner capability" earlier drafts of this doc hypothesised
-turned out to be fiction; the recipe is honest about needing nothing
-more than `exec`. We may refine this when the recipe gets its
-proper redesign (deferred phase) — until then, `["exec"]` stands.
+The playwright-bdd capability declaration is honest as of Phase 10.
+Earlier drafts of this doc (pre-Phase-10) listed `["exec"]` provisionally,
+which understated the recipe's coupling. With Phase 10's locked design,
+the recipe genuinely depends on a compose-shaped driver to load its
+override file — `compose-overrides` names that dependency. A future
+driver that auto-loads recipe-supplied compose overrides could provide
+the same capability and the recipe would drop in transparently.
 
 ### Specifying-by-driver-name (rejected — only capabilities)
 

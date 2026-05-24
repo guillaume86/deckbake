@@ -78,7 +78,7 @@ added.
 
 Otherwise survives unchanged.
 
-### `@deckbake/driver-compose` — survives, needs capability metadata
+### `@deckbake/driver-compose` — survives, needs capability metadata + override glob (Phase 10)
 
 [index.ts](packages/driver-compose/src/index.ts) is in good shape.
 Notable:
@@ -89,9 +89,16 @@ Notable:
   invisible support that makes `exec` work cleanly across containers.
 - Dry-run short-circuit (line 44) is a nice touch.
 
-`package.json` needs `deckbake.provides: ["exec", "interactive-shell"]`
-added. The mount-translation behaviour stays internal; no capability
-name for it (recipes never have to know about it).
+`package.json` needs
+`deckbake.provides: ["exec", "interactive-shell", "compose-overrides"]`.
+Phase 10 adds the third string: driver-compose globs
+`.deckbake/*.compose.yaml` at `buildStart` and `-f`s every match
+alongside the consumer's main compose.yaml. Auto-discovery convention;
+recipes (today: recipe-playwright-bdd) write their service definitions
+there without consumer-side wiring.
+
+The mount-translation behaviour stays internal; no capability name
+for it (recipes never have to know about it).
 
 **(Done in UX.md):** the goal-deck config sketch now matches the real
 driver shape — flat `services: ['recorder', ...]` array and explicit
@@ -134,32 +141,47 @@ Already driver-neutral via `via:`. ✓
 | `ARTIFACT_DEFAULTS.subdir`: `'sql'` → `'deckbake'` | Line 40 | Unified outputs. |
 | `package.json` `deckbake.requires.capabilities: ["exec"]` | new | Capability declaration. |
 
-### `@deckbake/recipe-playwright-bdd` — survives, proper redesign deferred
+### `@deckbake/recipe-playwright-bdd` — Phase 10 full restructure
 
-Already supports `feature:` + `gherkin:` exactly-one-of (lines 78–94). ✓
-Already driver-neutral via `via:` and `PathPair` type (host/container
-paths). ✓
+Phase 10 lands the proper redesign deferred from earlier audits. The
+recipe inverts: instead of being a thin glue layer over consumer-supplied
+runner image + Dockerfile + entrypoint, it owns the runtime end-to-end
+and the consumer brings only features + step impls.
 
-**This recipe's proper design/delimitation is deferred to a later
-phase.** For the interim it keeps its current shape with capability
-declaration `["exec"]` and minimal path tweaks:
+Changes from the pre-Phase-10 shape:
 
-| Change | Where | Why |
-|---|---|---|
-| `ARTIFACT_DEFAULTS.subdir`: `'videos'` → `'deckbake'` | Line 54 | Unified outputs. |
-| `package.json` `deckbake.requires.capabilities: ["exec"]` (provisional) | new | Honest minimal declaration; revisit at redesign. |
-| `package.json` `deckbake.autoWire: false` | new | Today's recipe needs explicit `PathPair` config for the compose case. |
+| Change | Why |
+|---|---|
+| `PathPair` type **deleted** | Container paths fixed by image conventions (`/work/features`, `/work/steps`, `/out`); host paths fixed by deckbake conventions. No host/container bookkeeping. |
+| `featuresDir` / `stepsDir` / `outDir` options **deleted from factory** | Same — convention-over-config. Advanced overrides could return later if a real consumer demands. |
+| Bundle Dockerfile + entrypoint under `packages/recipe-playwright-bdd/image/` | Recipe owns the build context. Today it ships inside the npm package; future optimization publishes to `ghcr.io/deckbake/playwright-runner:N` and the bundled Dockerfile pins to it. |
+| `configResolved` hook writes `.deckbake/playwright-bdd.compose.yaml` + `.deckbake/playwright-runner/` build context | Compose override discovered by driver-compose's glob. |
+| `record()` execs `docker compose exec playwright /entrypoint.sh <tag>` (positional arg, no env transport) | Tag transport drops `DECKBAKE_TAG` env. Plugin-internal contract. |
+| `package.json` `deckbake.requires.capabilities: ["compose-overrides"]` | Honest declaration replacing the provisional `["exec"]`. Transitively implies `exec`. |
+| `package.json` `deckbake.autoWire: true` | Recipe now has sensible defaults end-to-end. No more required factory config. |
+| `package.json` `deckbake.configHint`: `"playwrightBdd({ via: 'compose:playwright' })"` | Minimal hint — everything else defaults. |
 
-`featuresDir` / `stepsDir` defaults are **not** changed in this audit —
-they're entangled with the redesign question (do we unify under
-`recipes/`, keep separate folders, ship a runner image, etc.). Leaving
-them as `'features'` / `'steps'` until the redesign phase decides.
+Consumer-facing API after Phase 10:
+
+```ts
+// Factory — all optional.
+playwrightBdd({ via?: 'compose:playwright', image?, outDir? })
+```
+
+```yaml
+recipe:
+  playwright-bdd:
+    feature: cost-centers.feature   # OR gherkin: |
+    tag: cost-centers               # optional
+    artifact: cost-centers.webm     # optional
+    env:                            # optional; verbatim passthrough
+      MPLEO_BASE_URL: http://web
+```
 
 **Earlier hand-wringing about a `BrowserRunner` capability was a
-fiction.** Reading the actual code shows playwright-bdd's only driver
-interaction is `ctx.exec(command, { via, env })`. Everything else
-(paths, runner binary, bind mounts) is consumer-config. The recipe is
-honest about needing nothing more than `exec`.
+fiction.** Phase 10's honest answer turned out to be a different
+capability: `compose-overrides`, naming the driver's ability to load
+recipe-supplied service definitions.
 
 ## What's missing (needs to be written)
 
@@ -211,11 +233,11 @@ on mismatch naming the recipe and the missing capability.
 | Package | `provides` | `requires.capabilities` |
 |---|---|---|
 | `@deckbake/driver-local` | `["exec", "interactive-shell"]` | — |
-| `@deckbake/driver-compose` | `["exec", "interactive-shell"]` | — |
-| `@deckbake/recipe-node-script` (new) | — | `["exec"]` |
+| `@deckbake/driver-compose` | `["exec", "interactive-shell", "compose-overrides"]` | — |
+| `@deckbake/recipe-node-script` | — | `["exec"]` |
 | `@deckbake/recipe-asciinema` | — | `["exec", "interactive-shell"]` |
 | `@deckbake/recipe-sqlcmd` | — | `["exec"]` |
-| `@deckbake/recipe-playwright-bdd` (provisional) | — | `["exec"]` |
+| `@deckbake/recipe-playwright-bdd` | — | `["compose-overrides"]` |
 
 ## What gets deleted
 

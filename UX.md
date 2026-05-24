@@ -321,16 +321,16 @@ field for how to wire it:
   }
 }
 
-// example: @deckbake/recipe-playwright-bdd
-//   (recipe will be properly delimited later — these values are provisional)
+// example: @deckbake/recipe-playwright-bdd (Phase 10 shape)
 {
   "keywords": ["slidev", "slidev-addon", "deckbake-plugin"],
   "deckbake": {
     "kind": "playwright-bdd",
     "factory": "default",
-    "autoWire": false,                        // needs path/env config — see configHint
-    "requires": { "capabilities": ["exec"] },
-    "configHint": "playwrightBdd({ via: 'compose:playwright', featuresDir: { host: './recipes', container: '/recipes' } })"
+    "autoWire": true,                                  // sensible defaults: via 'compose:playwright',
+                                                       // outDir '.deckbake/playwright-out'
+    "requires": { "capabilities": ["compose-overrides"] },
+    "configHint": "playwrightBdd({ via: 'compose:playwright' })"
   }
 }
 
@@ -341,8 +341,8 @@ field for how to wire it:
     "kind": null,                             // drivers don't claim a `recipe:` kind
     "factory": "default",
     "autoWire": false,
-    "provides": ["exec", "interactive-shell"],
-    "configHint": "compose({ file: 'compose.yaml', services: ['recorder', 'playwright', 'mssql'] })"
+    "provides": ["exec", "interactive-shell", "compose-overrides"],
+    "configHint": "compose({ file: 'compose.yaml', services: ['recorder', 'mssql'] })"
   }
 }
 
@@ -627,8 +627,9 @@ all dissolve into the project root + `recipes/` + `public/deckbake/`
 
 ### Goal-deck `deckbake.config.ts` (sketch)
 
-This is what the migrated mpleo-demos config would look like, to
-sanity-check that the strawman scales beyond hello-world:
+This is what the migrated mpleo-demos config would look like under the
+Phase 10 shape, to sanity-check that the strawman scales beyond
+hello-world:
 
 ```ts
 import { defineConfig } from 'deckbake';
@@ -642,33 +643,30 @@ export default defineConfig({
     compose({
       file: 'compose.yaml',
       project: 'mpleo-demos',
-      services: ['recorder', 'playwright', 'mssql'],
+      services: ['recorder', 'mssql', 'web'],
+      // mounts: only for recorder/asciinema's host tape paths.
+      // playwright-bdd's container paths are image-fixed; no entries here.
       mounts: [
         { host: './recipes', container: '/recipes' },
-        { host: './tmp/pw-out', container: '/out' },
       ],
     }),
     asciinema({ via: 'compose:recorder' }),
-    playwrightBdd({
-      via: 'compose:playwright',
-      featuresDir: { host: './recipes', container: '/recipes' },
-      stepsDir: { host: './recipes/steps', container: '/recipes/steps' },
-      outDir: { host: './tmp/pw-out', container: '/out' },
-    }),
+    playwrightBdd({ via: 'compose:playwright' }),  // no playwright service in compose.yaml —
+                                                   // recipe writes it via auto-discovered override
     sqlcmd({ via: 'compose:mssql' }),
   ],
 });
 ```
 
-The shape mirrors the real driver-compose options
-([packages/driver-compose/src/index.ts](packages/driver-compose/src/index.ts)):
-flat `services:` list, optional `mounts:` for host-to-container path
-translation, optional `project:` and `build:` flags.
+The Phase 10 collapse for playwright-bdd is dramatic:
+- `featuresDir`/`stepsDir`/`outDir` removed (image-fixed container paths).
+- No `playwright` service in consumer's compose.yaml (recipe writes
+  `.deckbake/playwright-bdd.compose.yaml`; driver-compose auto-discovers).
+- No second mount table entry for `/out` (recipe's compose override
+  declares the volume itself).
 
-`asciinema()` and `sqlcmd()` are zero-config beyond their `via:`.
-`playwrightBdd()` carries explicit `PathPair` declarations because
-the recipe itself bridges host vs. container paths — this is the
-"recipe will be properly delimited later" call from BUILD-MODEL.md.
+`asciinema()`, `sqlcmd()`, and `playwrightBdd()` are all zero-config
+beyond their `via:` under the locked Phase 10 design.
 
 ### Five-kinds → three-recipes mapping
 

@@ -7,6 +7,7 @@
     { "path": "./packages/driver-compose" },
     { "path": "./packages/driver-local" },
     { "path": "./packages/recipe-asciinema" },
+    { "path": "./packages/recipe-node-script" },
     { "path": "./packages/recipe-playwright-bdd" },
     { "path": "./packages/recipe-sqlcmd" }
   ]

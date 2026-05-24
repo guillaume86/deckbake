@@ -6,7 +6,10 @@ import { runTape } from '@deckbake/cast-recorder';
 import type { ArtifactDefaults, DeckbakePlugin } from '@deckbake/core';
 
 export interface AsciinemaOptions {
-  readonly via: string;
+  // Service handle to dispatch the recording against. Defaults to
+  // 'local:host'; when the implicit local driver is in effect, no via:
+  // needs to be configured.
+  readonly via?: string;
   readonly tapesDir?: string;
   // PTY size for the recording. Defaults match the old asciinema v2 flags
   // (`--cols 100 --rows 30`) the Phase 1 plugin shelled out to.
@@ -29,8 +32,9 @@ const ARTIFACT_DEFAULTS: ArtifactDefaults = {
 // recipe-playwright-bdd handles its inline `gherkin:` content.
 const SYNTH_DIR = '.deckbake/synth-tapes';
 
-export function asciinema(opts: AsciinemaOptions): DeckbakePlugin {
+export function asciinema(opts: AsciinemaOptions = {}): DeckbakePlugin {
   const tapesDir = opts.tapesDir ?? 'recipes';
+  const via = opts.via ?? 'local:host';
   return {
     name: 'recipe-asciinema',
     kind: 'asciinema',
@@ -67,7 +71,7 @@ export function asciinema(opts: AsciinemaOptions): DeckbakePlugin {
         tapePath = resolveTape(ctx.deck.dir, tapesDir, tape);
       }
 
-      const service = ctx.services.require(opts.via);
+      const service = ctx.services.require(via);
       const prefix = service.interactiveShellPrefix ?? [];
       const shell = opts.shell ?? 'bash';
       const shellCmd = [...prefix, shell];

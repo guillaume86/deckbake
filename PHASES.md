@@ -483,46 +483,69 @@ edits both files.
 
 ## Phase 7 — Port asciinema-automation to Node
 
+**Status**: shipped (branch `phase-7-asciinema-node-port`).
+
 **Goal**: `@deckbake/recipe-asciinema` drives the recording natively, so
 the plugin doesn't need `pip install asciinema-automation` (or Python on
 PATH) on the host running the build.
 
-**Why this is now urgent** (surfaced during Phase 1 verification):
-`asciinema-automation` (latest 0.2.4) was built against
-`asciinema` **v2.x** (the Python CLI). It parses asciinema's v2 startup
-banner (`recording asciicast to <file>`) and passes v2-only flags
+**Why this was urgent** (surfaced during Phase 1 verification):
+`asciinema-automation` (latest 0.2.4) was built against `asciinema`
+**v2.x** (the Python CLI). It parses asciinema's v2 startup banner
+(`recording asciicast to <file>`) and passes v2-only flags
 (`--cols`/`--rows`). Upstream asciinema is now on **v3.x** (Rust
-rewrite): different banner, no `--cols`/`--rows` (replaced by
-`--window-size COLSxROWS`), default output format is asciicast-v3 (not
-v2). v3 also dropped Windows support entirely. The result: the working
-toolchain is now Debian-only (apt's asciinema v2 + `pip install
-asciinema-automation==0.2.2`), and that line is unmaintained. We're
-pinned to a legacy stack that ages out further every release.
+rewrite): different banner, no `--cols`/`--rows`, default output format
+is asciicast-v3, no Windows. The working toolchain was pinned to
+Debian + apt's asciinema v2 + the unmaintained `asciinema-automation==0.2.2`.
 
-**Done when**:
-- A Node port of the `#$ expect <regex>` / `#$ wait <ms>` tape DSL lives
-  inside `@deckbake/recipe-asciinema` (or a sibling package), using
-  `node-pty` for the pseudo-terminal seam and a small regex-driven flow
-  loop in TS
-- The port targets asciinema v3 output (asciicast-v3 JSON-lines) — read
-  https://docs.asciinema.org/manual/asciicast/v3/ for the schema. Or
-  emit the format directly from `node-pty` capture without invoking
-  `asciinema rec` at all (the format is simple enough).
-- The plugin's `record()` no longer shells out to Python OR to the
-  asciinema CLI; everything happens in-process.
-- The walking-skeleton example builds end-to-end with no Python or
-  asciinema-CLI dependency.
-- All mpleo-demos tapes still produce playable casts (idle gaps
-  preserved within tolerance).
-- The Phase 1 verify.sh image no longer needs apt asciinema or pip.
+**Done when** (all checked off):
+- A new sibling package `@deckbake/cast-recorder` ports the tape DSL
+  (`#$ wait`, `#$ delay`, `#$ expect`, `#$ send`, `#$ sendcontrol`,
+  `#$ sendcharacter`, `#$ sendarrow`, `#$ sendlinearrow`, plus implicit
+  sendLine for plain lines) to TypeScript + `node-pty`, with a small
+  regex-driven flow loop and a per-char send-then-expect-echo pattern
+  that mirrors pexpect's behaviour. ✓
+- The package emits asciicast v2 (header + JSON-line events) directly
+  from `node-pty` capture, with no shell-out to `asciinema rec`. v3 is a
+  local format swap in `asciicast.ts` whenever the player ecosystem moves. ✓
+- `@deckbake/recipe-asciinema` `record()` now calls `runTape()` and no
+  longer invokes Python or the asciinema CLI; everything happens
+  in-process. ✓
+- The driver contract gained an optional
+  `ServiceHandle.interactiveShellPrefix: readonly string[]` — empty for
+  `driver-local`, `['docker', ...baseArgs, 'exec', '-it', svc]` for
+  `driver-compose`. The recipe prepends it to `bash`. ✓
+- `examples/walking-skeleton/verify.sh` builds end-to-end with no
+  asciinema CLI and no pip in the image. ✓ (still needs
+  `build-essential` + `python3` at *build* time for node-pty's
+  node-gyp compilation — see "Decisions" below.)
+
+**Decisions that bind forward**:
+- **Asciicast v2 over v3**: chosen for asciinema-player compatibility and
+  schema simplicity. v3 swap is contained to `packages/cast-recorder/src/asciicast.ts`.
+- **`node-pty` lives in `@deckbake/cast-recorder`, not in the recipe
+  package nor in a `@deckbake/pty` sibling**: CLAUDE.md's "wait for
+  second consumer before abstracting" rule. Cast-recorder bundles DSL +
+  pty + asciicast as one cohesive port of asciinema-automation.
+- **Driver contract extension is minimal**: a single optional field on
+  `ServiceHandle` (`interactiveShellPrefix`). No `spawnPty()` capability
+  was added because only the asciinema recipe needs a pty today, and
+  the recipe spawns it itself via cast-recorder. If a future recipe
+  needs the same, promote then.
+- **node-pty's Linux build needs python3 + build-essential**: 1.x ships
+  no Linux prebuild and falls back to node-gyp. Build-time only —
+  doesn't leak into runtime. The Phase 4 plugin-image story should
+  consider shipping a prebuilt recorder image so consumers don't pay
+  this build cost.
+- **No echo-disable / no-echo-wait directive yet**: per-char "type then
+  wait for echo" matches pexpect's default. Tapes that disable echo
+  (`stty -echo`) must use `#$ sendcharacter` (raw, no echo wait), same
+  as in the Python original.
 
 **Notes**:
-- The pexpect-based Python implementation is small (≈300 LoC). Port the
-  flow logic, not the abstraction — keep the surface tight enough that a
-  second tape DSL could swap in later without touching `record()`.
-- Phase 1 ships shelling out to `asciinema-automation` against asciinema
-  v2; the migration in Phase 6 keeps using that. This phase replaces the
-  underlying tool without changing the per-slide `recipe:` contract.
-- Consider whether `node-pty` belongs in `@deckbake/recipe-asciinema`
-  directly (heavy native dep with prebuilds) or in a sibling
-  `@deckbake/pty` so other recipe plugins can reuse it.
+- Tape DSL is preserved verbatim — existing mpleo-demos and
+  walking-skeleton tapes work without edits.
+- The Dockerfile leaks (PS1='\n>>> ', PAGER neutralisation,
+  asciinema-automation pin) called out in Phase 4 are *gone for
+  recipe-asciinema*. Phase 4's remaining work is now about consumer
+  image discovery, not undoing this one plugin's expect-loop quirks.

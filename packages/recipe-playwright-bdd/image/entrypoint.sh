@@ -48,6 +48,19 @@ if [ -z "${video}" ]; then
 fi
 if [ "${test_exit}" -ne 0 ]; then
     cp "${video}" "/out/${tag}.failed.webm"
+    # Persist Playwright's failure context next to the .failed.webm and
+    # echo it to stderr so the recipe's captured-and-surfaced error block
+    # shows the step/file/locator that actually broke instead of just
+    # "FAILED: video copied to ...".
+    err_ctx=$(find test-results -name 'error-context.md' -print -quit || true)
+    if [ -n "${err_ctx}" ]; then
+        cp "${err_ctx}" "/out/${tag}.error.md"
+        echo "" >&2
+        echo "--- error-context.md (full at /out/${tag}.error.md): ---" >&2
+        cat "${err_ctx}" >&2
+        echo "--- end error-context.md ---" >&2
+        echo "" >&2
+    fi
     echo "FAILED: video copied to /out/${tag}.failed.webm" >&2
     exit "${test_exit}"
 fi

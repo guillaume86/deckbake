@@ -84,15 +84,28 @@ export class ExecError extends Error {
 
   constructor(cmd: readonly string[], result: ExecResult) {
     super(
-      `command failed with exit ${result.exitCode}: ${cmd.join(' ')}${
-        result.stderr ? `\n  stderr: ${result.stderr.trim().slice(0, 500)}` : ''
-      }`,
+      `command failed with exit ${result.exitCode}: ${cmd.join(' ')}${formatStream('stderr', result.stderr)}${formatStream('stdout', result.stdout)}`,
     );
     this.cmd = cmd;
     this.stdout = result.stdout;
     this.stderr = result.stderr;
     this.exitCode = result.exitCode;
   }
+}
+
+// Tail of each captured stream, kept large enough to fit a Playwright
+// test-failure summary (file + locator + step name + a few lines of
+// context). Older runtimes truncated stderr to 500 chars and dropped
+// stdout entirely, which hid the line you actually wanted.
+const STREAM_TAIL_CHARS = 4000;
+function formatStream(name: 'stderr' | 'stdout', s: string): string {
+  const trimmed = s.trim();
+  if (!trimmed) return '';
+  const tail =
+    trimmed.length > STREAM_TAIL_CHARS
+      ? `…(truncated, ${trimmed.length - STREAM_TAIL_CHARS} earlier chars omitted)\n${trimmed.slice(-STREAM_TAIL_CHARS)}`
+      : trimmed;
+  return `\n  ${name}: ${tail}`;
 }
 
 export interface ServiceHandle {

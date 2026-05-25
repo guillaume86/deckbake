@@ -98,6 +98,12 @@ export async function runBuild(
   const kinds = new Set(recipeSlides.map((s) => s.recipe?.kind ?? ''));
   kinds.delete('');
 
+  // Hoisted so the finally can surface the explicit abort notice
+  // alongside printTimingSummary.
+  const failFast = opts.failFast ?? false;
+  let aborted = false;
+  let abortLabel: string | null = null;
+
   try {
     await runHook(plugins, 'configResolved', ctx);
     await runHook(plugins, 'buildStart', ctx);
@@ -107,8 +113,6 @@ export async function runBuild(
       logger.section(`${mode} — ${total} recipe(s), ${kinds.size} kind(s)`);
     }
 
-    const failFast = opts.failFast ?? false;
-    let aborted = false;
     let index = 0;
     for (const slide of deck.slides) {
       if (slide.hidden || !slide.recipe) continue;
@@ -135,7 +139,10 @@ export async function runBuild(
         failed += 1;
         timings.push({ label, kind: recipe.kind, ms: 0, status: 'failed' });
         bumpKind(perKind, recipe.kind, 0, 'failed');
-        if (failFast) aborted = true;
+        if (failFast) {
+          aborted = true;
+          abortLabel = label;
+        }
         continue;
       }
 
@@ -195,7 +202,10 @@ export async function runBuild(
         await runRecipeEndHook(plugins, slideCtx, recipe, result);
       }
 
-      if (failFast && status === 'failed') aborted = true;
+      if (failFast && status === 'failed') {
+        aborted = true;
+        abortLabel = label;
+      }
     }
   } finally {
     const totalMs = Date.now() - start;
@@ -206,6 +216,11 @@ export async function runBuild(
       totalMs,
       perKind: Object.fromEntries(perKind),
     };
+    if (aborted) {
+      logger.warn(
+        `aborted after ${abortLabel ?? 'first failure'}: --fail-fast`,
+      );
+    }
     printTimingSummary(logger, timings, perKind, totalMs);
     await runBuildEnd(plugins, ctx, summary);
   }
@@ -323,26 +338,31 @@ function printTimingSummary(
     return;
   }
   logger.section('Summary');
-  let totalCount = 0;
+  // The leading count = "recipes that ran" (succeeded + failed).
+  // Skipped recipes never attempted, so their time is 0 and the count
+  // line would otherwise read inconsistently: "2 recipe(s) ... 4m 25s
+  // (↷ 1 skipped)" looks like 2 ran in 4m 25s when really 1 did.
+  let totalRan = 0;
   let totalFailed = 0;
   let totalSkipped = 0;
   for (const [kind, bucket] of perKind) {
-    totalCount += bucket.count;
+    const ran = bucket.count - bucket.skipped;
+    totalRan += ran;
     totalFailed += bucket.failed;
     totalSkipped += bucket.skipped;
     logger.info(
-      `  ${kind.padEnd(16)}${String(bucket.count).padStart(2)} recipe(s)  ${formatMs(bucket.ms).padStart(8)}${tagFor(bucket.failed, bucket.skipped)}`,
+      `  ${kind.padEnd(16)}${String(ran).padStart(2)} recipe(s)  ${formatMs(bucket.ms).padStart(8)}${tagFor(bucket.failed, bucket.skipped)}`,
     );
   }
   logger.info(
-    `  ${'total'.padEnd(16)}${String(totalCount).padStart(2)} recipe(s)  ${formatMs(totalMs).padStart(8)}${tagFor(totalFailed, totalSkipped)}`,
+    `  ${'total'.padEnd(16)}${String(totalRan).padStart(2)} recipe(s)  ${formatMs(totalMs).padStart(8)}${tagFor(totalFailed, totalSkipped)}`,
   );
 }
 
 function tagFor(failed: number, skipped: number): string {
   const parts: string[] = [];
   if (failed > 0) parts.push(`✗ ${failed} failed`);
-  if (skipped > 0) parts.push(`↷ ${skipped} skipped (--fail-fast)`);
+  if (skipped > 0) parts.push(`↷ ${skipped} skipped`);
   return parts.length > 0 ? `  (${parts.join(', ')})` : '';
 }
 

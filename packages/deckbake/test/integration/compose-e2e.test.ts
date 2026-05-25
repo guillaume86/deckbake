@@ -64,7 +64,7 @@ describe.skipIf(!isEnabled)('walking-skeleton compose-driver e2e', () => {
   it('records a valid asciicast under compose', { timeout: 5 * 60_000 }, () => {
     rmSync(CAST_PATH, { force: true });
 
-    const result = runDeckbake(['--execute'], { DECKBAKE_BUILD: '1' });
+    const result = runDeckbake([], { DECKBAKE_BUILD: '1' });
     const trace = `stdout:\n${result.stdout}\n\nstderr:\n${result.stderr}`;
 
     expect(result.status, trace).toBe(0);
@@ -87,7 +87,7 @@ describe.skipIf(!isEnabled)('walking-skeleton compose-driver e2e', () => {
   it('--keep-up leaves containers running', { timeout: 5 * 60_000 }, () => {
     rmSync(CAST_PATH, { force: true });
 
-    const result = runDeckbake(['--execute', '--keep-up']);
+    const result = runDeckbake(['--keep-up']);
 
     expect(result.status, result.stderr).toBe(0);
     expect(statSync(CAST_PATH).size).toBeGreaterThan(0);

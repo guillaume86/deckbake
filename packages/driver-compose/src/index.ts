@@ -43,7 +43,7 @@ export function compose(opts: ComposeOptions): DeckbakePlugin {
     },
     async buildStart(ctx) {
       // Dry-run short-circuit: nothing to spin up if record() won't run.
-      // Keeps `deckbake build` (no --execute) Docker-free for fast author
+      // Keeps `deckbake build --dry-run` Docker-free for fast author
       // iteration.
       if (!ctx.runOptions.execute) {
         ctx.logger.step("compose: dry-run, skipping 'up'");

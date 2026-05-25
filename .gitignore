@@ -11,8 +11,8 @@ coverage/
 
 # Generated artefacts in example decks (recorded casts, captured videos,
 # SQL snapshots). Source-of-truth lives in recipes/ and features/; the
-# binaries get rebuilt by `deckbake build --execute`. Consumer decks may
-# choose to commit them.
+# binaries get rebuilt by `deckbake build`. Consumer decks may choose
+# to commit them.
 examples/*/public/deckbake/
 # Synth-tape / synth-feature scratch space (recipes write inline content
 # here at build time).

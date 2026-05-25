@@ -3,8 +3,8 @@ services:
     build:
       context: ../..
       dockerfile: examples/walking-skeleton/Dockerfile
-    # The Dockerfile's CMD runs `deckbake build --execute` as a one-shot
-    # (used by the Phase 1 standalone-Docker verify.sh). Under compose we
+    # The Dockerfile's CMD runs `deckbake build` as a one-shot (used by
+    # the Phase 1 standalone-Docker verify.sh). Under compose we
     # override it: the driver dispatches each recipe via `docker compose
     # exec`, so the service just needs to stay alive.
     command: ['sleep', 'infinity']

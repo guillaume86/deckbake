@@ -171,8 +171,8 @@ export async function runBuild(
         task.fail(undefined, result);
       } else if (!opts.execute) {
         // Dry-run: validate-only path; the spinner blinks and immediately
-        // resolves. Per-plugin `record()` artifact paths surface in
-        // --execute mode.
+        // resolves. Per-plugin `record()` artifact paths surface in the
+        // default (non-dry-run) mode.
         skipped += 1;
         task.succeed(`${label} (dry-run)`);
       } else if (plugin.record) {

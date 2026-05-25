@@ -97,6 +97,13 @@ async function updatePackageScripts(
     pkg.scripts['build:deck'] = 'deckbake build';
     logger.success("added 'build:deck' script to package.json");
   }
+  // Companion to `build:deck` — same command, --dry-run flag. Cheap
+  // (no Docker, no IO) so it makes a good PR-time CI gate; the full
+  // bake stays on `build:deck`.
+  if (!pkg.scripts['check:deck']) {
+    pkg.scripts['check:deck'] = 'deckbake build --dry-run';
+    logger.success("added 'check:deck' script to package.json");
+  }
 
   const existingBuild = pkg.scripts['build'];
   if (existingBuild === undefined) {

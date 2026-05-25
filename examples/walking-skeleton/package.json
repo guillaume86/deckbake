@@ -4,9 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "build": "deckbake build --execute && slidev build",
+    "build": "deckbake build && slidev build",
     "dev": "slidev",
-    "dry": "deckbake build"
+    "dry": "deckbake build --dry-run"
   },
   "dependencies": {
     "@deckbake/driver-compose": "workspace:*",

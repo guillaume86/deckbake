@@ -26,7 +26,8 @@ commands:
   remove <name>       reverse 'deckbake add'
 
 build options:
-  --execute           actually record artefacts (default: dry-run)
+  --dry-run, -n       parse + validate the deck without running recipes
+                      (no Docker, no IO; useful as a CI gate)
   --keep-up, -k       skip teardown (e.g. 'docker compose down') for debugging
   --fail-fast         stop at the first recipe failure (default: keep going,
                       report every failure in the summary)
@@ -44,7 +45,7 @@ async function main(): Promise<number> {
     args: process.argv.slice(2),
     allowPositionals: true,
     options: {
-      execute: { type: 'boolean', default: false },
+      'dry-run': { type: 'boolean', short: 'n', default: false },
       'keep-up': { type: 'boolean', short: 'k', default: false },
       'fail-fast': { type: 'boolean', default: false },
       deck: { type: 'string' },
@@ -82,7 +83,7 @@ async function runBuildCommand(
   cwd: string,
   initialDeckPath: string,
   values: {
-    execute?: boolean;
+    'dry-run'?: boolean;
     'keep-up'?: boolean;
     'fail-fast'?: boolean;
     config?: string | undefined;
@@ -138,7 +139,9 @@ async function runBuildCommand(
   const finalConfig: DeckbakeConfig = { ...config, plugins: finalPlugins };
 
   const result = await runBuild(finalConfig, deckPath, {
-    execute: Boolean(values.execute),
+    // Default flipped in <commit>: `deckbake build` now actually runs
+    // recipes. `--dry-run` is the cheap CI-gate opt-out.
+    execute: !values['dry-run'],
     keepUp: Boolean(values['keep-up']),
     failFast: Boolean(values['fail-fast']),
     logger,

@@ -9,7 +9,7 @@
 //      `pnpm install`).
 //
 // They do NOT require asciinema or Docker — they only exercise the dry-run
-// path (the --execute path lives in e2e.test.ts).
+// path (the actual-execute path lives in e2e.test.ts).
 
 import { type SpawnSyncReturns, spawnSync } from 'node:child_process';
 import { existsSync, renameSync } from 'node:fs';
@@ -53,7 +53,7 @@ describe('deckbake CLI', () => {
     const result = runCli(['--help']);
     expect(result.status).toBe(0);
     expect(result.stdout).toMatch(/deckbake <command>/);
-    expect(result.stdout).toMatch(/--execute/);
+    expect(result.stdout).toMatch(/--dry-run/);
     expect(result.stdout).toMatch(/--keep-up/);
     expect(result.stdout).toMatch(/\bbuild\b/);
     expect(result.stdout).toMatch(/\binit\b/);
@@ -79,8 +79,8 @@ describe('deckbake CLI', () => {
     expect(result.stderr).toMatch(/missing plugin name/);
   });
 
-  it('build (dry-run) lists each recipe by kind and exits 0', () => {
-    const result = runCli(['build']);
+  it('build --dry-run lists each recipe by kind and exits 0', () => {
+    const result = runCli(['build', '--dry-run']);
     expect(result.status).toBe(0);
     // Phase 3: dry-run output flows through startTask, so the pieces
     // (label, kind tag, `(dry-run)` marker) all appear on the recipe
@@ -91,23 +91,33 @@ describe('deckbake CLI', () => {
     expect(result.stdout).toMatch(/Summary/);
   });
 
-  it('build (dry-run) surfaces a missing tape as a non-zero exit', () => {
+  it('build --dry-run surfaces a missing tape as a non-zero exit', () => {
     renamed = `${TAPE_PATH}.bak`;
     renameSync(TAPE_PATH, renamed);
 
-    const result = runCli(['build']);
+    const result = runCli(['build', '--dry-run']);
     expect(result.status).not.toBe(0);
     expect(result.stderr).toMatch(/tape: file not found/);
   });
 
   it('exits non-zero when the deck is missing', () => {
-    const result = runCli(['build', '--deck', 'does-not-exist.md']);
+    const result = runCli([
+      'build',
+      '--dry-run',
+      '--deck',
+      'does-not-exist.md',
+    ]);
     expect(result.status).not.toBe(0);
     expect(result.stderr).toMatch(/deck not found/);
   });
 
   it('exits non-zero when the config is missing', () => {
-    const result = runCli(['build', '--config', 'does-not-exist.ts']);
+    const result = runCli([
+      'build',
+      '--dry-run',
+      '--config',
+      'does-not-exist.ts',
+    ]);
     expect(result.status).not.toBe(0);
     expect(result.stderr).toMatch(/config not found/);
   });

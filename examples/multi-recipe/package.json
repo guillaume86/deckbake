@@ -4,9 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "build": "deckbake build --execute --config deckbake.compose.config.ts && slidev build",
+    "build": "deckbake build --config deckbake.compose.config.ts && slidev build",
     "dev": "slidev",
-    "dry": "deckbake build --config deckbake.compose.config.ts"
+    "dry": "deckbake build --dry-run --config deckbake.compose.config.ts"
   },
   "dependencies": {
     "@deckbake/driver-compose": "workspace:*",

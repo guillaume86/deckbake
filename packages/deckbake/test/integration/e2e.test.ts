@@ -1,4 +1,4 @@
-// Full --execute path: builds the verify Docker image and runs the
+// Full execute path (default): builds the verify Docker image and runs the
 // walking-skeleton end-to-end, asserting the cast lands and Slidev's dist
 // references it. Gated by DECKBAKE_E2E=1 because it's slow (~30-60s) and
 // requires Docker — pnpm test:e2e (root script) sets the flag.

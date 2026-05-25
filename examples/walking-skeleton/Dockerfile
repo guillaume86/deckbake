@@ -39,4 +39,4 @@ RUN rm -rf node_modules packages/*/node_modules examples/*/node_modules \
 
 WORKDIR /repo/examples/walking-skeleton
 
-CMD ["pnpm", "exec", "deckbake", "build", "--execute"]
+CMD ["pnpm", "exec", "deckbake", "build"]

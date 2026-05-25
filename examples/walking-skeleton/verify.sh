@@ -39,12 +39,12 @@ docker build \
 
 PUBLIC_HOST="$(host_path "${PUBLIC_DIR}")"
 
-echo "==> deckbake build --execute (produces public/deckbake/hello.cast)"
+echo "==> deckbake build (produces public/deckbake/hello.cast)"
 docker run --rm \
   -v "${PUBLIC_HOST}:/repo/examples/walking-skeleton/public" \
   --entrypoint bash \
   "${IMAGE_TAG}" \
-  -c 'mkdir -p public/deckbake && pnpm exec deckbake build --execute'
+  -c 'mkdir -p public/deckbake && pnpm exec deckbake build'
 
 if [ ! -s "${PUBLIC_DIR}/deckbake/hello.cast" ]; then
   echo "FAIL: ${PUBLIC_DIR}/deckbake/hello.cast is missing or empty" >&2

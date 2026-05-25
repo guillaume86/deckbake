@@ -149,8 +149,8 @@ typically inlines — the queries are short.
 ### 6. Dry-run validation
 
 The deck author iterates on `slides.md` faster than they re-record. A
-`deckbake build --dry-run` (default behaviour without `--execute`, mirroring
-the existing runner) must:
+`deckbake build --dry-run` (opt-in flag; default is to run every
+recipe) must:
 - parse every recipe
 - validate that referenced files exist (tape, feature, etc.)
 - report kind / scenario / artefact path for each

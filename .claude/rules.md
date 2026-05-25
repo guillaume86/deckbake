@@ -135,12 +135,13 @@ README: "Windows is currently not supported"). Git Bash is **not**
 sufficient — it's a Cygwin/MSYS layer, not a real PTY.
 
 For Windows contributors:
-- The `--dry-run` path (the deckbake authoring loop) works natively;
+- `deckbake build --dry-run` (the authoring loop) works natively;
   no asciinema needed.
-- The `--execute` path requires **Docker** (a Linux container) or
-  **WSL2**. Docker is the canonical answer because it matches the
-  Phase 2 `driver-compose` deployment target. WSL2 works as a faster
-  iteration loop if you're doing recipe-plugin development.
+- The default `deckbake build` (recipes actually run) requires
+  **Docker** (a Linux container) or **WSL2**. Docker is the canonical
+  answer because it matches the Phase 2 `driver-compose` deployment
+  target. WSL2 works as a faster iteration loop if you're doing
+  recipe-plugin development.
 - `@deckbake/driver-local` itself is portable: it spawns binaries via
   `child_process.spawn` with `shell: false` and doesn't touch bash.
 

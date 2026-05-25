@@ -73,7 +73,7 @@ describe.skipIf(!isEnabled)('multi-recipe compose-driver e2e', () => {
       rmSync(p, { force: true });
     }
 
-    const result = runDeckbake(['--execute'], { DECKBAKE_BUILD: '1' });
+    const result = runDeckbake([], { DECKBAKE_BUILD: '1' });
     const trace = `stdout:\n${result.stdout}\n\nstderr:\n${result.stderr}`;
     expect(result.status, trace).toBe(0);
 

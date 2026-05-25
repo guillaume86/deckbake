@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
@@ -40,7 +40,44 @@ add / init options:
   -h, --help          show this help
 `;
 
+/**
+ * Load `<cwd>/.env` into `process.env` for keys not already set. docker
+ * compose reads .env on its own for compose-file substitution, but the
+ * deckbake CLI (Node) doesn't — recipes that forward host env to spawned
+ * containers (e.g. `MPLEO_SA_PASSWORD` → the playwright container) need
+ * the var to be in `process.env` at deckbake-invocation time, not just in
+ * the .env file. This closes that gap so users don't have to `source .env`
+ * by hand. Existing env wins (POSIX precedence), so CI overrides still work.
+ */
+function loadDotenv(cwd: string): void {
+  const envPath = resolve(cwd, '.env');
+  if (!existsSync(envPath)) return;
+  let content: string;
+  try {
+    content = readFileSync(envPath, 'utf8');
+  } catch {
+    return;
+  }
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line.length === 0 || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    if (!key || process.env[key] !== undefined) continue;
+    let value = line.slice(eq + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    process.env[key] = value;
+  }
+}
+
 async function main(): Promise<number> {
+  loadDotenv(process.cwd());
   const { positionals, values } = parseArgs({
     args: process.argv.slice(2),
     allowPositionals: true,

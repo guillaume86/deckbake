@@ -107,6 +107,27 @@ describe('runInstructions', () => {
     await rm(path, { force: true });
   });
 
+  it('expect throws fast when pty exits before match (not after expectTimeoutMs)', async () => {
+    const path = join(tmpdir(), `deckbake-runner-ptyexit-${Date.now()}.cast`);
+    const fake = makeFakePty();
+    // Pty exits non-zero before any matching output arrives. The runner
+    // should reject the pending expect immediately rather than waiting
+    // the full expectTimeoutMs (which would mask the real failure).
+    setTimeout(() => fake.exit(1), 30);
+    await expect(
+      runInstructions([{ kind: 'expect', pattern: 'never-arrives' }], {
+        tapePath: '',
+        castPath: path,
+        shellCmd: ['fake'],
+        defaultWaitMs: 0,
+        defaultDelayMs: 0,
+        expectTimeoutMs: 60_000,
+        ptyFactory: async () => fake,
+      }),
+    ).rejects.toThrow(/shell exited \(code 1\)/);
+    await rm(path, { force: true });
+  });
+
   it('wait/delay directives mutate per-instruction timing', async () => {
     const path = join(tmpdir(), `deckbake-runner-wait-${Date.now()}.cast`);
     const fake = makeFakePty();

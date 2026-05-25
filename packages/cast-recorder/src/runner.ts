@@ -89,6 +89,20 @@ export async function runInstructions(
   const exitPromise = new Promise<void>((resolve) => {
     const sub = pty.onExit((info) => {
       exitInfo = info;
+      // Shell is gone — no more output is coming. Reject any pending
+      // matchers so the recipe fails fast instead of stalling up to
+      // expectTimeoutMs (often minutes). Tape authors get a clear
+      // "shell exited (code N) before /pattern/ matched" instead of
+      // a generic timeout that masks the real failure.
+      const pending = state.pending.splice(0);
+      for (const p of pending) {
+        clearTimeout(p.timer);
+        p.reject(
+          new Error(
+            `cast-recorder: shell exited (code ${info.exitCode}) before ${p.description} matched`,
+          ),
+        );
+      }
       sub.dispose();
       resolve();
     });

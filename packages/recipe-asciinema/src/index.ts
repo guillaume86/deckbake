@@ -98,6 +98,17 @@ export function asciinema(opts: AsciinemaOptions = {}): DeckbakePlugin {
           },
         });
 
+        // Honour the tape shell's exit code. Bash's implicit exit (on EOT)
+        // returns the last command's `$?`, so a final command that failed
+        // (or any `<cmd> || exit $?` opt-in mid-tape) bubbles up here.
+        // Without this, the recipe would silently report ✓ while the cast
+        // captured a failure and downstream recipes would see broken state.
+        if (result.exitCode !== 0) {
+          throw new Error(
+            `recipe.asciinema: tape shell exited ${result.exitCode} — a command in the tape failed (use \`<cmd> || exit $?\` in the tape to bail at a specific step)`,
+          );
+        }
+
         return {
           artifact: result.castPath,
           bytes: result.bytes,

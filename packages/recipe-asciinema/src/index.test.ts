@@ -123,6 +123,7 @@ describe('recipe-asciinema — record() shell handoff', () => {
       bytes: 42,
       durationMs: 5,
       exitCode: 0,
+      markerCount: 0,
     });
   });
 
@@ -251,6 +252,7 @@ describe('recipe-asciinema — record() shell handoff', () => {
       bytes: 0,
       durationMs: 1,
       exitCode: 1,
+      markerCount: 0,
     });
     const { handle, cleanupMock } = makeMockService();
     const deck = makeDeck();
@@ -273,5 +275,66 @@ describe('recipe-asciinema — record() shell handoff', () => {
       /tape shell exited 1/,
     );
     expect(cleanupMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe('marker count vs slide `clicks:`', () => {
+    function setup(
+      markerCount: number,
+      slideFrontmatter: Readonly<Record<string, unknown>>,
+    ) {
+      runTapeMock.mockResolvedValueOnce({
+        castPath: 'unused',
+        bytes: 0,
+        durationMs: 1,
+        exitCode: 0,
+        markerCount,
+      });
+      const { handle } = makeMockService();
+      const deck = makeDeck();
+      const services = createServiceRegistry();
+      services.set('compose:recorder', handle);
+      const warn = vi.fn();
+      const logger = { ...createLogger(), warn };
+      const baseCtx = createPipelineContext({ deck, services, logger });
+      const slide: Slide = { ...makeSlide(), frontmatter: slideFrontmatter };
+      const ctx = withSlide(baseCtx, slide);
+      const plugin = asciinema({ via: 'compose:recorder' });
+      const recipe: Recipe = {
+        kind: 'asciinema',
+        artifact: 'demo.cast',
+        options: { inline: 'echo hi\n' },
+      };
+      return { ctx, plugin, recipe, warn };
+    }
+
+    it('does not warn when there are no markers', async () => {
+      const { ctx, plugin, recipe, warn } = setup(0, {});
+      await plugin.record?.(ctx, recipe);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('warns when markers exist but `clicks:` is missing', async () => {
+      const { ctx, plugin, recipe, warn } = setup(3, {});
+      await plugin.record?.(ctx, recipe);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toMatch(
+        /3 marker\(s\) recorded but `clicks:` is not set/,
+      );
+    });
+
+    it('warns when `clicks:` does not match marker count', async () => {
+      const { ctx, plugin, recipe, warn } = setup(3, { clicks: 2 });
+      await plugin.record?.(ctx, recipe);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toMatch(
+        /3 marker\(s\) recorded but slide declares `clicks: 2`/,
+      );
+    });
+
+    it('is silent when `clicks:` matches marker count', async () => {
+      const { ctx, plugin, recipe, warn } = setup(3, { clicks: 3 });
+      await plugin.record?.(ctx, recipe);
+      expect(warn).not.toHaveBeenCalled();
+    });
   });
 });

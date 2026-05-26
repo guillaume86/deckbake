@@ -71,6 +71,16 @@ describe('parseTape', () => {
     ]);
   });
 
+  it('parses marker directive with and without label', () => {
+    expect(parseTape('#$ marker step-one')).toEqual([
+      { kind: 'marker', label: 'step-one' },
+    ]);
+    expect(parseTape('#$ marker labelled with spaces')).toEqual([
+      { kind: 'marker', label: 'labelled with spaces' },
+    ]);
+    expect(parseTape('#$ marker')).toEqual([{ kind: 'marker', label: '' }]);
+  });
+
   it('parses the walking-skeleton hello.sh tape', () => {
     const tape = [
       '#!/usr/bin/env bash',

@@ -47,6 +47,28 @@ describe('AsciicastWriter', () => {
     await rm(path, { force: true });
   });
 
+  it('writes marker events as v2 `m` lines', async () => {
+    const path = join(tmpdir(), `deckbake-asciicast-${Date.now()}-m.cast`);
+    const writer = await AsciicastWriter.open(path, { width: 80, height: 24 });
+    writer.writeOutput('before\r\n');
+    writer.writeMarker('chapter-one');
+    writer.writeOutput('after\r\n');
+    writer.writeMarker('');
+    await writer.close();
+
+    const text = await readFile(path, 'utf8');
+    const lines = parseLines(text);
+    const markers = lines.filter(
+      (l): l is [number, 'm', string] => Array.isArray(l) && l[1] === 'm',
+    );
+    expect(markers).toHaveLength(2);
+    expect(markers[0]?.[2]).toBe('chapter-one');
+    expect(markers[1]?.[2]).toBe('');
+    expect(typeof markers[0]?.[0]).toBe('number');
+
+    await rm(path, { force: true });
+  });
+
   it('omits optional env and title when not provided', async () => {
     const path = join(tmpdir(), `deckbake-asciicast-${Date.now()}-2.cast`);
     const writer = await AsciicastWriter.open(path, {

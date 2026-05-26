@@ -49,6 +49,7 @@ export interface RecordResult {
   readonly bytes: number;
   readonly durationMs: number;
   readonly exitCode: number;
+  readonly markerCount: number;
 }
 
 export async function runTape(opts: RunTapeOptions): Promise<RecordResult> {
@@ -121,10 +122,16 @@ export async function runInstructions(
     });
   });
 
+  let markerCount = 0;
   try {
     for (const instr of instructions) {
       await sleepFn(state.waitMs);
       opts.onInstruction?.(instr);
+      if (instr.kind === 'marker') {
+        writer.writeMarker(instr.label, now());
+        markerCount++;
+        continue;
+      }
       await runInstruction(instr, pty, state, sleepFn);
     }
     await sleepFn(state.waitMs);
@@ -146,6 +153,7 @@ export async function runInstructions(
     bytes: writer.bytes,
     durationMs: now() - startedAt,
     exitCode: exitInfo?.exitCode ?? 0,
+    markerCount,
   };
 }
 
@@ -273,6 +281,11 @@ async function runInstruction(
       await typeWithEcho(instr.text, pty, state, sleep);
       await sleep(state.delayMs);
       pty.write('\n');
+      return;
+    case 'marker':
+      // Handled by the writer side in runInstructions — runInstruction is
+      // pty-only. We return here so the switch is exhaustive; the actual
+      // writeMarker call happens before instruction dispatch.
       return;
   }
 }

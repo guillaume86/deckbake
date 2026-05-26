@@ -141,10 +141,29 @@ export function asciinema(opts: AsciinemaOptions = {}): DeckbakePlugin {
           );
         }
 
+        if (result.markerCount > 0) {
+          // Each `#$ marker` becomes a pause point for <AsciinemaCast
+          // chapters>. The slide's frontmatter `clicks:` must match the
+          // marker count for the click-advance flow to line up; warn loud
+          // when it doesn't so the deck author hears about drift at build
+          // time, not at presentation time.
+          const declared = ctx.slide?.frontmatter['clicks'];
+          if (typeof declared !== 'number') {
+            ctx.logger.warn(
+              `recipe.asciinema: ${result.markerCount} marker(s) recorded but \`clicks:\` is not set on the slide — add \`clicks: ${result.markerCount}\` to enable <AsciinemaCast chapters>`,
+            );
+          } else if (declared !== result.markerCount) {
+            ctx.logger.warn(
+              `recipe.asciinema: ${result.markerCount} marker(s) recorded but slide declares \`clicks: ${declared}\` — values should match for <AsciinemaCast chapters>`,
+            );
+          }
+        }
+
         return {
           artifact: result.castPath,
           bytes: result.bytes,
           durationMs: result.durationMs,
+          extra: { markerCount: result.markerCount },
         };
       } finally {
         if (rcfileHandle) await rcfileHandle.cleanup();

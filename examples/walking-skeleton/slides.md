@@ -14,8 +14,9 @@ title: hello
 recipe:
   asciinema:
     tape: hello.sh
+clicks: 3
 ---
 
 # Hello, deckbake
 
-<AsciinemaCast src="/deckbake/hello.cast" />
+<AsciinemaCast src="/deckbake/hello.cast" chapters />

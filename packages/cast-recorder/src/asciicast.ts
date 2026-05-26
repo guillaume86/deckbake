@@ -59,6 +59,11 @@ export class AsciicastWriter {
     this.writeLine(JSON.stringify([t, 'i', data]));
   }
 
+  writeMarker(label: string, atMs: number = Date.now()): void {
+    const t = (atMs - this.startMs) / 1000;
+    this.writeLine(JSON.stringify([t, 'm', label]));
+  }
+
   get bytes(): number {
     return this.bytesWritten;
   }

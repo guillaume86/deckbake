@@ -11,6 +11,7 @@
 //   #$ sendcontrol <char>             send Ctrl-<char> (e.g. `c`, `d`)
 //   #$ sendarrow up|down|left|right [N]      send arrow N times (default 1)
 //   #$ sendlinearrow up|down|left|right [N]  same + Enter after
+//   #$ marker [label]                 write an asciicast v2 `m` event
 // Plain non-directive non-comment lines: typed char-by-char + newline.
 // Backslash continuation (`\` at line end) joins with the next line.
 // Lines starting with `#` (not `#$`) are comments and ignored.
@@ -29,7 +30,8 @@ export type Instruction =
       readonly count: number;
       readonly enter: boolean;
     }
-  | { readonly kind: 'sendLine'; readonly text: string };
+  | { readonly kind: 'sendLine'; readonly text: string }
+  | { readonly kind: 'marker'; readonly label: string };
 
 export type ArrowDirection = 'up' | 'down' | 'left' | 'right';
 
@@ -46,6 +48,7 @@ const SEND_RE = /^#\$ send (.*)(?!\S)/;
 const SENDARROW_RE = /^#\$ sendarrow (down|up|left|right)(?:\s(\d+))?(?!\S)/;
 const SENDLINEARROW_RE =
   /^#\$ sendlinearrow (down|up|left|right)(?:\s(\d+))?(?!\S)/;
+const MARKER_RE = /^#\$ marker(?:\s+(.*))?$/;
 
 export function parseTape(
   content: string,
@@ -124,6 +127,11 @@ function parseLine(line: string): Instruction | null {
   const send = SEND_RE.exec(line);
   if (send) {
     return { kind: 'send', text: decodeEscapes(send[1] ?? '') };
+  }
+
+  const marker = MARKER_RE.exec(line);
+  if (marker) {
+    return { kind: 'marker', label: marker[1] ?? '' };
   }
 
   return null;

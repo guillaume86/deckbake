@@ -36,6 +36,17 @@
           <span class="bc-chapter-label">{{ m.label || `Chapter ${i + 1}` }}</span>
         </button>
       </div>
+      <!-- Hidden click-step registrars: one v-click per chapter so the slide's
+           click total matches the chapter count. The v-click directive resolves
+           the slide's clicks context at the element itself, which is robust
+           across Slidev's multi-context rendering (unlike a setup-time inject). -->
+      <span
+        v-for="i in chaptersOn ? markers.length : 0"
+        :key="`clk-${i}`"
+        v-click
+        aria-hidden="true"
+        class="bc-click-step"
+      />
     </div>
   </RenderWhen>
 </template>
@@ -47,6 +58,7 @@ import {
   onSlideLeave,
   useIsSlideActive,
   useNav,
+  useSlideContext,
 } from '@slidev/client';
 import RenderWhen from '@slidev/client/builtin/RenderWhen.vue';
 
@@ -74,6 +86,23 @@ const markers = ref<Marker[]>([]);
 
 const { isPrintMode, clicks: navClicks, currentSlideNo, go } = useNav();
 const isActive = useIsSlideActive();
+const { $clicksContext } = useSlideContext();
+
+// Slidev's @slidev/parser drops a sibling `clicks:` frontmatter key when the
+// slide also carries a `gherkin: |` block scalar (the recipe's inline feature),
+// so those slides report clicksTotal=0 and arrows leave the slide. Register the
+// chapter count directly with the slide's clicks context so the count is driven
+// by the cues, not the frontmatter. A real frontmatter `clicks:` (when present)
+// still wins via clicksTotalOverrides.
+function registerClicks(count: number) {
+  const el = container.value;
+  if (!el) return;
+  $clicksContext.unregister(el);
+  if (count > 0) {
+    const info = $clicksContext.calculate(count);
+    if (info) $clicksContext.register(el, info);
+  }
+}
 
 const chaptersOn = computed(() => !!props.chapters);
 const activeChapter = computed(() =>
@@ -188,6 +217,7 @@ onMounted(async () => {
   document.addEventListener('pointerdown', onPointerDown, true);
   if (chaptersOn.value && props.chapters) {
     await loadCues(props.chapters);
+    registerClicks(markers.value.length);
     if (isActive.value && !isPrintMode.value) goToChapter(navClicks.value);
   }
 });
@@ -213,6 +243,7 @@ onSlideLeave(() => {
 
 onBeforeUnmount(() => {
   stopPoll();
+  if (container.value) $clicksContext.unregister(container.value);
   document.removeEventListener('keydown', onKeydown, true);
   document.removeEventListener('pointerdown', onPointerDown, true);
 });
@@ -231,6 +262,9 @@ onBeforeUnmount(() => {
 }
 .browser-cast {
   min-height: 0;
+}
+.bc-click-step {
+  display: none;
 }
 .browser-cast-video {
   display: block;

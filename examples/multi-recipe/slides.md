@@ -46,6 +46,7 @@ recipe:
 # Browser walkthrough
 
 <BrowserCast
-  src="/deckbake/landing-page.webm"
-  chapters="/deckbake/landing-page.chapters.vtt"
+  src="/deckbake/cost-centers.webm"
+  chapters="/deckbake/cost-centers.chapters.vtt"
+  pills
 />

@@ -19,4 +19,4 @@ clicks: 3
 
 # Hello, deckbake
 
-<AsciinemaCast src="/deckbake/hello.cast" chapters />
+<AsciinemaCast src="/deckbake/hello.cast" chapters pills />

@@ -31,6 +31,7 @@ import {
   onSlideLeave,
   useIsSlideActive,
   useNav,
+  useSlideContext,
 } from '@slidev/client';
 import RenderWhen from '@slidev/client/builtin/RenderWhen.vue';
 
@@ -63,13 +64,13 @@ const props = withDefaults(
 interface CastPlayer {
   play(): Promise<void> | void;
   pause(): Promise<void> | void;
-  seek(time: number): Promise<void> | void;
-  getCurrentTime(): number | Promise<number>;
+  seek(
+    where: number | { marker: number | 'prev' | 'next' },
+  ): Promise<boolean> | void;
   dispose?(): void;
 }
 
 interface Marker {
-  readonly time: number;
   readonly label: string;
 }
 
@@ -79,6 +80,21 @@ const markers = ref<Marker[]>([]);
 
 const { isPrintMode, clicks: navClicks, currentSlideNo, go } = useNav();
 const isActive = useIsSlideActive();
+const { $clicksContext } = useSlideContext();
+
+// Drive the slide's click total from the marker count rather than a `clicks:`
+// frontmatter key. Robust even on slides where @slidev/parser drops `clicks:`
+// (it does when a `gherkin: |` block scalar is a sibling). A real frontmatter
+// `clicks:` still wins via clicksTotalOverrides when present.
+function registerClicks(count: number) {
+  const el = container.value;
+  if (!el) return;
+  $clicksContext.unregister(el);
+  if (count > 0) {
+    const info = $clicksContext.calculate(count);
+    if (info) $clicksContext.register(el, info);
+  }
+}
 
 // Pill highlight: the marker we're currently parked at. clicks=n means the
 // segment ending at markers[n] has played, so highlight n (clamped to last).
@@ -88,42 +104,17 @@ const activeChapter = computed(() =>
 
 // --- deterministic segment playback ----------------------------------------
 // Each click maps to a marker index. Entering chapter n plays the segment
-// that ENDS at markers[n] (starting from markers[n-1], or 0 for n=0) and
-// pauses there. We seek explicitly so the position is authoritative whether
-// the player was mid-play, already paused, or racing rapid clicks — the bug
-// the old "resume on click" model had.
-let pollId = 0;
-function stopPoll() {
-  if (pollId) {
-    cancelAnimationFrame(pollId);
-    pollId = 0;
-  }
-}
-
-function pauseAt(stopTime: number) {
-  stopPoll();
-  const tick = async () => {
-    if (!player) return;
-    const t = await player.getCurrentTime();
-    if (t >= stopTime - 0.05) {
-      player.pause();
-      player.seek(stopTime);
-      pollId = 0;
-      return;
-    }
-    pollId = requestAnimationFrame(tick);
-  };
-  pollId = requestAnimationFrame(tick);
-}
-
+// that ENDS at markers[n], starting from marker n-1 (or 0 for the first).
+// We seek by marker INDEX, not time: asciinema-player compresses idle gaps
+// (idleTimeLimit), so its markers / seek / progress-bar live in a compressed
+// timeline that differs from the cast's raw timestamps. `seek({ marker })`
+// resolves against the player's own markers, and `pauseOnMarkers` (set at
+// create time) auto-pauses exactly at the next marker — the last segment has
+// no further marker, so it plays through to the end.
 function goToChapter(n: number) {
   if (!player || !markers.value.length) return;
-  const startTime = n <= 0 ? 0 : (markers.value[n - 1]?.time ?? 0);
-  player.seek(startTime);
+  player.seek(n <= 0 ? 0 : { marker: n - 1 });
   player.play();
-  const stop = markers.value[n]?.time;
-  if (stop != null) pauseAt(stop);
-  else stopPoll(); // last segment: play through to the end
 }
 
 // Pills set the Slidev click index; the watcher drives the player, so
@@ -151,7 +142,7 @@ async function loadMarkers() {
       if (!line) continue;
       const ev = JSON.parse(line) as [number, string, string];
       if (Array.isArray(ev) && ev[1] === 'm') {
-        out.push({ time: ev[0], label: ev[2] ?? '' });
+        out.push({ label: ev[2] ?? '' });
       }
     }
     markers.value = out;
@@ -197,6 +188,7 @@ onMounted(async () => {
     idleTimeLimit: props.idleTimeLimit,
     theme: props.theme,
     fit: props.fit,
+    pauseOnMarkers: props.chapters,
   }) as CastPlayer;
 
   document.addEventListener('keydown', onKeydown, true);
@@ -204,6 +196,7 @@ onMounted(async () => {
 
   if (props.chapters) {
     await loadMarkers();
+    registerClicks(markers.value.length);
     // Slide may already be active on mount (direct nav / reload) — start the
     // current chapter once markers are known.
     if (isActive.value && !isPrintMode.value) goToChapter(navClicks.value);
@@ -222,13 +215,12 @@ onSlideEnter(() => {
 
 onSlideLeave(() => {
   if (!player) return;
-  stopPoll();
   player.pause();
   if (props.autoreset !== 'none') player.seek(0);
 });
 
 onBeforeUnmount(() => {
-  stopPoll();
+  if (container.value) $clicksContext.unregister(container.value);
   document.removeEventListener('keydown', onKeydown, true);
   document.removeEventListener('pointerdown', onPointerDown, true);
   player?.dispose?.();

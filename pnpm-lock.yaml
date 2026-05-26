@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@slidev/cli@52.15.2': 9b5b155caa7a225325f26d3ba8b2246b845837fbd2bb73ac08d2483a3f947d19
+
 importers:
 
   .:
@@ -43,7 +46,7 @@ importers:
         version: link:../../packages/recipe-sqlcmd
       '@slidev/cli':
         specifier: ^52.0.0
-        version: 52.15.2(@nuxt/kit@3.21.6)(@types/markdown-it@14.1.2)(@types/node@22.19.19)(@vue/compiler-sfc@3.5.34)(markdown-it@14.1.1)(postcss@8.5.15)(solid-js@1.9.13)
+        version: 52.15.2(patch_hash=9b5b155caa7a225325f26d3ba8b2246b845837fbd2bb73ac08d2483a3f947d19)(@nuxt/kit@3.21.6)(@types/markdown-it@14.1.2)(@types/node@22.19.19)(@vue/compiler-sfc@3.5.34)(markdown-it@14.1.1)(postcss@8.5.15)(solid-js@1.9.13)
       '@slidev/theme-default':
         specifier: '*'
         version: 0.25.0
@@ -67,7 +70,7 @@ importers:
         version: link:../../packages/recipe-asciinema
       '@slidev/cli':
         specifier: ^52.0.0
-        version: 52.15.2(@nuxt/kit@3.21.6)(@types/markdown-it@14.1.2)(@types/node@22.19.19)(@vue/compiler-sfc@3.5.34)(markdown-it@14.1.1)(postcss@8.5.15)(solid-js@1.9.13)
+        version: 52.15.2(patch_hash=9b5b155caa7a225325f26d3ba8b2246b845837fbd2bb73ac08d2483a3f947d19)(@nuxt/kit@3.21.6)(@types/markdown-it@14.1.2)(@types/node@22.19.19)(@vue/compiler-sfc@3.5.34)(markdown-it@14.1.1)(postcss@8.5.15)(solid-js@1.9.13)
       '@slidev/theme-default':
         specifier: '*'
         version: 0.25.0
@@ -131,9 +134,15 @@ importers:
       '@deckbake/core':
         specifier: workspace:*
         version: link:../core
+      '@slidev/client':
+        specifier: ^52.0.0
+        version: 52.15.2(@nuxt/kit@3.21.6)(@vue/compiler-sfc@3.5.34)(solid-js@1.9.13)(vite@8.0.14(@types/node@22.19.19)(jiti@2.7.0)(yaml@2.9.0))
       asciinema-player:
         specifier: ^3.15.1
         version: 3.15.1
+      vue:
+        specifier: ^3.5.0
+        version: 3.5.34(typescript@6.0.3)
 
   packages/recipe-node-script:
     dependencies:
@@ -3745,7 +3754,7 @@ snapshots:
 
   '@shikijs/vscode-textmate@10.0.2': {}
 
-  '@slidev/cli@52.15.2(@nuxt/kit@3.21.6)(@types/markdown-it@14.1.2)(@types/node@22.19.19)(@vue/compiler-sfc@3.5.34)(markdown-it@14.1.1)(postcss@8.5.15)(solid-js@1.9.13)':
+  '@slidev/cli@52.15.2(patch_hash=9b5b155caa7a225325f26d3ba8b2246b845837fbd2bb73ac08d2483a3f947d19)(@nuxt/kit@3.21.6)(@types/markdown-it@14.1.2)(@types/node@22.19.19)(@vue/compiler-sfc@3.5.34)(markdown-it@14.1.1)(postcss@8.5.15)(solid-js@1.9.13)':
     dependencies:
       '@antfu/ni': 30.1.0
       '@antfu/utils': 9.3.0

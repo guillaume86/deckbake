@@ -1,0 +1,24 @@
+diff --git a/dist/shared-CmTSrQGO.mjs b/dist/shared-CmTSrQGO.mjs
+index c3889430c62764db69edf1fa68c89b6ed788b883..1d776d94d5ae63069ac11b1cf9c7f21f21711e0c 100644
+--- a/dist/shared-CmTSrQGO.mjs
++++ b/dist/shared-CmTSrQGO.mjs
+@@ -1250,11 +1250,14 @@ const templateConditionalStyles = {
+ 	id: id$1,
+ 	async getContent({ data, roots, userRoot }) {
+ 		const imports = [];
+-		for (const root of roots) imports.push(makeAbsoluteImportGlob(id$1, [
+-			join(root, "styles/index.{ts,js,css}"),
+-			join(root, "styles.{ts,js,css}"),
+-			join(root, "style.{ts,js,css}")
+-		], {}, userRoot));
++		for (const root of roots) {
++			for (const base of ["styles/index", "styles", "style"]) {
++				for (const ext of ["ts", "js", "css"]) {
++					const candidate = join(root, `${base}.${ext}`);
++					if (existsSync(candidate)) imports.push(`import "${toAtFS(candidate)}"`);
++				}
++			}
++		}
+ 		if (data.features.katex) imports.push(`import "${await resolveImportUrl("katex/dist/katex.min.css")}"`);
+ 		return imports.join("\n");
+ 	}

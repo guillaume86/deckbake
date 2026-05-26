@@ -5,3 +5,6 @@ packages:
 allowBuilds:
   node-pty: true
   simple-git-hooks: true
+
+patchedDependencies:
+  '@slidev/cli@52.15.2': patches/@slidev__cli@52.15.2.patch

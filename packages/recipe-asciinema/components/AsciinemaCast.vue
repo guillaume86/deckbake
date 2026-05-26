@@ -48,6 +48,7 @@ const props = withDefaults(
     autoreset?: 'slide' | 'click' | 'none';
     chapters?: boolean;
     pills?: boolean;
+    playthrough?: boolean;
   }>(),
   {
     loop: false,
@@ -58,6 +59,7 @@ const props = withDefaults(
     autoreset: 'slide',
     chapters: false,
     pills: false,
+    playthrough: false,
   },
 );
 
@@ -67,6 +69,10 @@ interface CastPlayer {
   seek(
     where: number | { marker: number | 'prev' | 'next' },
   ): Promise<boolean> | void;
+  addEventListener(
+    name: string,
+    cb: (e: { index: number; time: number; label: string }) => void,
+  ): void;
   dispose?(): void;
 }
 
@@ -102,6 +108,9 @@ const activeChapter = computed(() =>
   Math.min(navClicks.value, Math.max(0, markers.value.length - 1)),
 );
 
+// playthrough: only meaningful with chapters (there'd be nothing to advance).
+const playThrough = computed(() => props.playthrough && props.chapters);
+
 // --- deterministic segment playback ----------------------------------------
 // Each click maps to a marker index. Entering chapter n plays the segment
 // that ENDS at markers[n], starting from marker n-1 (or 0 for the first).
@@ -117,6 +126,27 @@ function goToChapter(n: number) {
   player.play();
 }
 
+// --- playthrough: media runs to the end, the deck follows -------------------
+// Rather than pausing at each marker, playback runs continuously and we drive
+// the slide's click index forward as it crosses each marker, so the URL and
+// pills stay in sync. The guard stops the navClicks watcher from re-seeking on
+// these playback-driven advances (only user navigation should seek).
+let advancingFromPlayback = false;
+
+function onMarkerCrossed(index: number) {
+  if (!playThrough.value || !isActive.value) return;
+  if (index <= navClicks.value) return;
+  advancingFromPlayback = true;
+  go(currentSlideNo.value, index);
+}
+
+function onEnded() {
+  if (!playThrough.value || !isActive.value) return;
+  if (navClicks.value >= markers.value.length) return;
+  advancingFromPlayback = true;
+  go(currentSlideNo.value, markers.value.length);
+}
+
 // Pills set the Slidev click index; the watcher drives the player, so
 // keyboard and pill navigation share one code path.
 function jumpToChapter(i: number) {
@@ -127,6 +157,10 @@ watch(
   () => navClicks.value,
   (n) => {
     if (!isActive.value || !props.chapters) return;
+    if (advancingFromPlayback) {
+      advancingFromPlayback = false;
+      return;
+    }
     goToChapter(n);
   },
 );
@@ -188,8 +222,11 @@ onMounted(async () => {
     idleTimeLimit: props.idleTimeLimit,
     theme: props.theme,
     fit: props.fit,
-    pauseOnMarkers: props.chapters,
+    pauseOnMarkers: props.chapters && !props.playthrough,
   }) as CastPlayer;
+
+  player.addEventListener('marker', (e) => onMarkerCrossed(e.index));
+  player.addEventListener('ended', () => onEnded());
 
   document.addEventListener('keydown', onKeydown, true);
   document.addEventListener('pointerdown', onPointerDown, true);

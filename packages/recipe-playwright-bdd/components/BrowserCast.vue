@@ -33,7 +33,9 @@
           @click="jumpToChapter(i)"
         >
           <span class="bc-chapter-n">{{ i + 1 }}</span>
-          <span class="bc-chapter-label">{{ m.label || `Chapter ${i + 1}` }}</span>
+          <span class="bc-chapter-label">{{
+            m.label || `Chapter ${i + 1}`
+          }}</span>
         </button>
       </div>
       <!-- Hidden click-step registrars: one v-click per chapter so the slide's
@@ -52,15 +54,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   onSlideEnter,
   onSlideLeave,
   useIsSlideActive,
   useNav,
   useSlideContext,
-} from '@slidev/client';
-import RenderWhen from '@slidev/client/builtin/RenderWhen.vue';
+} from "@slidev/client";
+import RenderWhen from "@slidev/client/builtin/RenderWhen.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -69,10 +71,11 @@ const props = withDefaults(
     chapters?: string;
     // Show the labelled chapter strip under the player.
     pills?: boolean;
-    autoreset?: 'slide' | 'none';
+    playthrough?: boolean;
+    autoreset?: "slide" | "none";
     controls?: boolean;
   }>(),
-  { autoreset: 'slide', controls: true },
+  { autoreset: "slide", controls: true, playthrough: false },
 );
 
 interface Marker {
@@ -109,6 +112,9 @@ const activeChapter = computed(() =>
   Math.min(navClicks.value, Math.max(0, markers.value.length - 1)),
 );
 
+// playthrough: media runs to the end without pausing; the deck follows.
+const playThrough = computed(() => props.playthrough && chaptersOn.value);
+
 // --- deterministic segment playback (mirrors AsciinemaCast) -----------------
 // Each click maps to a cue index. Entering chapter n plays the segment that
 // ENDS at markers[n] (from markers[n-1], or 0 for n=0) and pauses there. We
@@ -143,9 +149,45 @@ function goToChapter(n: number) {
   if (!v || !markers.value.length) return;
   v.currentTime = n <= 0 ? 0 : (markers.value[n - 1]?.time ?? 0);
   void v.play().catch(() => {});
+  if (playThrough.value) {
+    stopPoll(); // play straight through; cues advance the deck, not pause it
+    return;
+  }
   const stop = markers.value[n]?.time;
   if (stop != null) pauseAt(stop);
   else stopPoll();
+}
+
+// --- playthrough: media runs to the end, the deck follows -------------------
+// Rather than pausing at each cue, playback runs continuously and we drive the
+// slide's click index forward as currentTime crosses each cue, so the URL and
+// pills stay in sync. The guard stops the navClicks watcher from re-seeking on
+// these playback-driven advances (only user navigation should seek).
+let advancingFromPlayback = false;
+
+function onTimeUpdate() {
+  const v = videoEl.value;
+  if (!playThrough.value || !isActive.value || !v) return;
+  let i = -1;
+  for (let k = 0; k < markers.value.length; k++) {
+    if (
+      (markers.value[k]?.time ?? Number.POSITIVE_INFINITY) <=
+      v.currentTime + 0.05
+    )
+      i = k;
+    else break;
+  }
+  if (i > navClicks.value) {
+    advancingFromPlayback = true;
+    go(currentSlideNo.value, i);
+  }
+}
+
+function onEnded() {
+  if (!playThrough.value || !isActive.value) return;
+  if (navClicks.value >= markers.value.length) return;
+  advancingFromPlayback = true;
+  go(currentSlideNo.value, markers.value.length);
 }
 
 function jumpToChapter(i: number) {
@@ -156,6 +198,10 @@ watch(
   () => navClicks.value,
   (n) => {
     if (!isActive.value || !chaptersOn.value) return;
+    if (advancingFromPlayback) {
+      advancingFromPlayback = false;
+      return;
+    }
     goToChapter(n);
   },
 );
@@ -163,7 +209,7 @@ watch(
 function parseTimecode(tc: string): number {
   return tc
     .trim()
-    .split(':')
+    .split(":")
     .reduce((acc, part) => acc * 60 + Number.parseFloat(part), 0);
 }
 
@@ -177,10 +223,10 @@ async function loadCues(url: string) {
         .split(/\r?\n/)
         .map((l) => l.trim())
         .filter(Boolean);
-      const tcIdx = lines.findIndex((l) => l.includes('-->'));
+      const tcIdx = lines.findIndex((l) => l.includes("-->"));
       if (tcIdx < 0) continue;
-      const start = parseTimecode(lines[tcIdx]!.split('-->')[0]!);
-      const label = lines.slice(tcIdx + 1).join(' ');
+      const start = parseTimecode(lines[tcIdx]!.split("-->")[0]!);
+      const label = lines.slice(tcIdx + 1).join(" ");
       out.push({ time: start, label });
     }
     markers.value = out;
@@ -201,7 +247,7 @@ function blurActive() {
   (document.activeElement as HTMLElement | null)?.blur?.();
 }
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && focusInPlayer()) {
+  if (e.key === "Escape" && focusInPlayer()) {
     blurActive();
     e.preventDefault();
     e.stopPropagation();
@@ -213,8 +259,13 @@ function onPointerDown(e: PointerEvent) {
 }
 
 onMounted(async () => {
-  document.addEventListener('keydown', onKeydown, true);
-  document.addEventListener('pointerdown', onPointerDown, true);
+  document.addEventListener("keydown", onKeydown, true);
+  document.addEventListener("pointerdown", onPointerDown, true);
+  const v = videoEl.value;
+  if (v) {
+    v.addEventListener("timeupdate", onTimeUpdate);
+    v.addEventListener("ended", onEnded);
+  }
   if (chaptersOn.value && props.chapters) {
     await loadCues(props.chapters);
     registerClicks(markers.value.length);
@@ -238,14 +289,19 @@ onSlideLeave(() => {
   if (!v) return;
   stopPoll();
   v.pause();
-  if (props.autoreset !== 'none') v.currentTime = 0;
+  if (props.autoreset !== "none") v.currentTime = 0;
 });
 
 onBeforeUnmount(() => {
   stopPoll();
+  const v = videoEl.value;
+  if (v) {
+    v.removeEventListener("timeupdate", onTimeUpdate);
+    v.removeEventListener("ended", onEnded);
+  }
   if (container.value) $clicksContext.unregister(container.value);
-  document.removeEventListener('keydown', onKeydown, true);
-  document.removeEventListener('pointerdown', onPointerDown, true);
+  document.removeEventListener("keydown", onKeydown, true);
+  document.removeEventListener("pointerdown", onPointerDown, true);
 });
 </script>
 
@@ -268,7 +324,7 @@ onBeforeUnmount(() => {
 }
 .browser-cast-video {
   display: block;
-  width: 100%;
+  margin: 0 auto;
   max-height: 360px;
   object-fit: contain;
   background: #000;
@@ -318,7 +374,10 @@ onBeforeUnmount(() => {
   background: var(--bc-chapter-bg, #21252e);
   color: var(--bc-chapter-fg, #c5ccd6);
   cursor: pointer;
-  transition: background 0.12s, border-color 0.12s, color 0.12s;
+  transition:
+    background 0.12s,
+    border-color 0.12s,
+    color 0.12s;
 }
 .bc-chapter:hover {
   border-color: #6b7280;

@@ -18,3 +18,10 @@ examples/*/public/deckbake/
 # here at build time).
 examples/*/.deckbake/
 .claude/scheduled_tasks.lock
+
+# Playwright-cli scratch dir: per-action page snapshots, console logs,
+# and screenshots get written here when driving the dev server during
+# component polish work. Re-created on demand; never committed.
+.playwright-cli/
+# Ad-hoc screenshots taken while iterating on slide layouts.
+/slide*.png

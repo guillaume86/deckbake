@@ -35,6 +35,7 @@ function makeDeck(): Deck {
         title: 'hello',
         hidden: false,
         recipe: { kind: 'node-script', options: {} },
+        frontmatter: {},
       },
     ],
     headmatter: {},

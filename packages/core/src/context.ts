@@ -83,6 +83,7 @@ function buildContext(
     exec,
     runOptions,
     ...(task !== undefined ? { task } : {}),
+    ...(slide !== null ? { slide } : {}),
     resolveArtifact(recipe: Recipe, defaults: ArtifactDefaults) {
       const title = slide?.title;
       if (!title) {

@@ -26,6 +26,11 @@ export interface Slide {
   readonly title: string;
   readonly hidden: boolean;
   readonly recipe: Recipe | null;
+  // Raw per-slide frontmatter with the `recipe` key removed. Plugins read
+  // this to validate cross-cutting deck conventions (e.g. asciinema
+  // checks `clicks:` against the recorded marker count). Read-only — the
+  // parser populates it once.
+  readonly frontmatter: Readonly<Record<string, unknown>>;
 }
 
 export interface Deck {
@@ -246,6 +251,11 @@ export interface PipelineContext {
   // recipe scope (e.g. during configResolved / buildStart) where there
   // is no per-recipe row to attach detail lines to.
   readonly task?: TaskHandle;
+  // The slide that owns the current `record()` call, set alongside `task`
+  // by `withSlide`. Plugins use this to read cross-cutting frontmatter
+  // (e.g. `slide.frontmatter['clicks']`). Undefined outside a recipe
+  // scope, same as `task`.
+  readonly slide?: Slide;
   // Each plugin passes its own {subdir, ext} — core has no kind registry.
   resolveArtifact(recipe: Recipe, defaults: ArtifactDefaults): string;
   // Guarantees the artifact's parent dir exists on the host before the

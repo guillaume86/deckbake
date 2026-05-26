@@ -132,6 +132,7 @@ describe('recipe-asciinema — record() shell handoff', () => {
       title: 'demo',
       hidden: false,
       recipe: { kind: 'asciinema', options: {}, artifact: 'demo.cast' },
+      frontmatter: {},
     };
   }
 

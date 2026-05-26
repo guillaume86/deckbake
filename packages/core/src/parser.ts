@@ -26,12 +26,16 @@ export async function parseDeck(
   const headmatter: Record<string, unknown> = { ...firstFrontmatter };
   delete headmatter['recipe'];
 
-  const slides: Slide[] = parsed.slides.map((source, index) => ({
-    index,
-    title: source.title ?? `slide-${index + 1}`,
-    hidden: source.frontmatter['hide'] === true,
-    recipe: extractRecipe(source.frontmatter['recipe']),
-  }));
+  const slides: Slide[] = parsed.slides.map((source, index) => {
+    const { recipe: _ignored, ...frontmatter } = source.frontmatter;
+    return {
+      index,
+      title: source.title ?? `slide-${index + 1}`,
+      hidden: source.frontmatter['hide'] === true,
+      recipe: extractRecipe(source.frontmatter['recipe']),
+      frontmatter,
+    };
+  });
 
   return {
     name,

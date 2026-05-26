@@ -65,6 +65,7 @@ function makeDeck(): Deck {
         title: 'landing',
         hidden: false,
         recipe: { kind: 'playwright-bdd', options: {} },
+        frontmatter: {},
       },
     ],
     headmatter: {},

@@ -37,6 +37,7 @@ function makeDeck(): Deck {
         title: 'db state',
         hidden: false,
         recipe: { kind: 'sqlcmd', options: {} },
+        frontmatter: {},
       },
     ],
     headmatter: {},

@@ -66,6 +66,18 @@ The `recipes/steps/package.json` is the source of truth for runtime deps
 (`playwright-bdd`, `@cucumber/cucumber`, `@playwright/test`, anything
 extra like `mouse-helper`).
 
+**Pin `@playwright/test` to a version compatible with `playwright-bdd`'s
+own dev-time `@playwright/test`** (look at the version in their
+`devDependencies`, not the laxer `peerDependencies`). The bundled image
+ships system browsers for **playwright 1.60.0**, so pinning your
+`@playwright/test` to `1.60.0` is the safest default. Mismatches with
+older `@playwright/test` (e.g. `1.49.0`) silently *hang* during
+`pw:test:task "load tests"` — playwright-bdd uses internal APIs that
+moved between minor releases, and missing them deadlocks module
+loading. Symptoms: `playwright test` parks at 0% CPU forever, no
+chromium launches, no test-results dir. If you bump the bundled image
+base, bump your steps/`@playwright/test` to match.
+
 ## Per-slide recipe
 
 ```yaml
@@ -101,3 +113,47 @@ recipe:
 | `via`    | `compose:playwright`        | service handle; second segment names the service in the generated override |
 | `outDir` | `.deckbake/playwright-out`  | host dir for `.webm` output and bind-mounted into the runner |
 | `env`    | _(empty)_                   | env vars passed to every BDD recipe; per-slide `env:` merges on top |
+
+## Player component (`<BrowserCast>`)
+
+`<BrowserCast>` wraps Slidev's built-in `<SlidevVideo>`, so it inherits
+slide-aware play/pause: the video starts when the slide becomes active,
+pauses on leave, and rewinds (controlled by `autoreset`). Use Slidev's
+native `v-click` directive to gate playback until the first click step.
+
+```html
+<!-- default: plays on slide enter, pauses + resets on leave -->
+<BrowserCast src="/deckbake/landing-page.webm" />
+
+<!-- click-gated: hold until $clicks[0] -->
+<BrowserCast src="/deckbake/landing-page.webm" v-click />
+
+<!-- chapter track loaded; the recipe writes the sidecar
+     when the runner produces test-results/chapters.vtt -->
+<BrowserCast
+  src="/deckbake/landing-page.webm"
+  chapters="/deckbake/landing-page.chapters.vtt"
+/>
+```
+
+Props (all optional except `src`):
+
+| Prop       | Default   | Notes |
+|------------|-----------|-------|
+| `src`      | required  | URL to the `.webm` artifact |
+| `chapters` | _(none)_  | URL to the `.chapters.vtt` sidecar — loads as a WebVTT chapter track |
+| `autoplay` | `true`    | `true`, `'once'`, or `false`; forwarded to `SlidevVideo` |
+| `autoreset`| `'slide'` | `'slide'`, `'click'`, or omitted; forwarded to `SlidevVideo` |
+| `controls` | `true`    | Show native player controls |
+
+### Chapter cues + `clicks:` validation
+
+If the runner writes `chapters.vtt`, the recipe parses cue count and
+warns at build time when it drifts from the slide's `clicks:` frontmatter
+(missing, or set but mismatched). Declaring `clicks: N` to match cue
+count gives you click-driven chapter advance via the (forthcoming)
+`<ChapterNav>` component.
+
+Cue authoring is left to the consumer's playwright config: emit a
+`chapters.vtt` next to the `video.webm` (Playwright's `test-results/`
+output dir) and the recipe will surface it.

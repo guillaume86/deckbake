@@ -30,6 +30,18 @@ importers:
         specifier: ^4.1.0
         version: 4.1.7(@types/node@22.19.19)(vite@8.0.14(@types/node@22.19.19)(jiti@2.7.0)(yaml@2.9.0))
 
+  examples/min-playwright-bdd:
+    dependencies:
+      '@deckbake/driver-compose':
+        specifier: workspace:*
+        version: link:../../packages/driver-compose
+      '@deckbake/recipe-playwright-bdd':
+        specifier: workspace:*
+        version: link:../../packages/recipe-playwright-bdd
+      deckbake:
+        specifier: workspace:*
+        version: link:../../packages/deckbake
+
   examples/multi-recipe:
     dependencies:
       '@deckbake/driver-compose':
@@ -161,6 +173,12 @@ importers:
       '@playwright/test':
         specifier: ^1.60.0
         version: 1.60.0
+      '@slidev/client':
+        specifier: ^52.0.0
+        version: 52.15.2(@nuxt/kit@3.21.6)(@vue/compiler-sfc@3.5.34)(solid-js@1.9.13)(vite@8.0.14(@types/node@22.19.19)(jiti@2.7.0)(yaml@2.9.0))
+      vue:
+        specifier: ^3.5.0
+        version: 3.5.34(typescript@6.0.3)
 
   packages/recipe-sqlcmd:
     dependencies:

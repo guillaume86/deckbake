@@ -1,0 +1,15 @@
+{
+  "name": "@deckbake/example-min-playwright-bdd",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "deckbake build --config deckbake.compose.config.ts",
+    "dry": "deckbake build --dry-run --config deckbake.compose.config.ts"
+  },
+  "dependencies": {
+    "@deckbake/driver-compose": "workspace:*",
+    "@deckbake/recipe-playwright-bdd": "workspace:*",
+    "deckbake": "workspace:*"
+  }
+}

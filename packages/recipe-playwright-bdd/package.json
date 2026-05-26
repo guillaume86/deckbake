@@ -47,6 +47,8 @@
     "@deckbake/core": "workspace:*"
   },
   "peerDependencies": {
-    "@playwright/test": "^1.60.0"
+    "@playwright/test": "^1.60.0",
+    "@slidev/client": "^52.0.0",
+    "vue": "^3.5.0"
   }
 }

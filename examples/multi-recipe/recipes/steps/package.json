@@ -6,7 +6,7 @@
   "description": "Step impls + runtime deps for @deckbake/recipe-playwright-bdd. The recipe stages this package.json into its container build context.",
   "dependencies": {
     "@cucumber/cucumber": "^11.0.0",
-    "@playwright/test": "1.49.0",
+    "@playwright/test": "1.60.0",
     "playwright-bdd": "^8.5.1"
   }
 }

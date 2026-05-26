@@ -45,4 +45,7 @@ recipe:
 
 # Browser walkthrough
 
-<BrowserCast src="/deckbake/landing-page.webm" />
+<BrowserCast
+  src="/deckbake/landing-page.webm"
+  chapters="/deckbake/landing-page.chapters.vtt"
+/>

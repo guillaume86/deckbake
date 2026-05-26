@@ -12,7 +12,7 @@ import {
   withSlide,
 } from '@deckbake/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { playwrightBdd } from './index.js';
+import { countVttCues, playwrightBdd } from './index.js';
 
 type ExecMock = (
   cmd: readonly string[],
@@ -445,5 +445,171 @@ describe('recipe-playwright-bdd / record', () => {
         options: { feature: 'demo.feature' },
       }),
     ).rejects.toThrow(/runner produced no demo\.webm/);
+  });
+});
+
+describe('countVttCues', () => {
+  it('returns 0 for an empty file', () => {
+    expect(countVttCues('')).toBe(0);
+  });
+
+  it('returns 0 for a WEBVTT header with no cues', () => {
+    expect(countVttCues('WEBVTT\n')).toBe(0);
+  });
+
+  it('counts cues with HH:MM:SS.mmm timecodes', () => {
+    const vtt = [
+      'WEBVTT',
+      '',
+      '00:00:00.000 --> 00:00:03.500',
+      'Chapter one',
+      '',
+      '00:00:03.500 --> 00:00:09.250',
+      'Chapter two',
+      '',
+      '00:00:09.250 --> 00:00:12.000',
+      'Chapter three',
+      '',
+    ].join('\n');
+    expect(countVttCues(vtt)).toBe(3);
+  });
+
+  it('ignores blocks without a timecode line', () => {
+    const vtt = [
+      'WEBVTT',
+      '',
+      'NOTE this is a note block',
+      '',
+      '00:00:01.000 --> 00:00:02.000',
+      'Real cue',
+      '',
+      'NOTE another note',
+      '',
+    ].join('\n');
+    expect(countVttCues(vtt)).toBe(1);
+  });
+
+  it('tolerates CRLF line endings', () => {
+    const vtt = [
+      'WEBVTT',
+      '',
+      '00:00:00.000 --> 00:00:01.000',
+      'one',
+      '',
+      '00:00:01.000 --> 00:00:02.000',
+      'two',
+      '',
+    ].join('\r\n');
+    expect(countVttCues(vtt)).toBe(2);
+  });
+});
+
+describe('recipe-playwright-bdd / chapter count vs slide `clicks:`', () => {
+  function makeDeckWith(frontmatter: Readonly<Record<string, unknown>>): Deck {
+    const deck = makeDeck();
+    return {
+      ...deck,
+      slides: [{ ...deck.slides[0]!, frontmatter }],
+    };
+  }
+
+  function setupWithCues(
+    deck: Deck,
+    cueCount: number,
+    warn: (msg: string) => void,
+  ) {
+    const services = createServiceRegistry();
+    const outDir = join(workDir, '.deckbake', 'playwright-out');
+    const cueLines: string[] = ['WEBVTT', ''];
+    for (let i = 0; i < cueCount; i++) {
+      const start = `00:00:0${i}.000`;
+      const end = `00:00:0${i + 1}.000`;
+      cueLines.push(`${start} --> ${end}`, `Chapter ${i + 1}`, '');
+    }
+    const vtt = cueLines.join('\n');
+    services.set('compose:playwright', {
+      driver: 'compose',
+      name: 'playwright',
+      exec: vi.fn<ExecMock>(async (cmd) => {
+        const tag = cmd[1] ?? 'demo';
+        await mkdir(outDir, { recursive: true });
+        await writeFile(join(outDir, `${tag}.webm`), 'fake');
+        if (cueCount > 0) {
+          await writeFile(join(outDir, `${tag}.chapters.vtt`), vtt);
+        }
+        return { stdout: '', stderr: '', exitCode: 0 };
+      }),
+    });
+    const logger = { ...createLogger(), warn };
+    const slideCtx = withSlide(
+      createPipelineContext({
+        deck,
+        services,
+        logger,
+        runOptions: { execute: true, keepUp: false, failFast: false },
+      }),
+      deck.slides[0]!,
+    );
+    return { slideCtx };
+  }
+
+  async function cleanupArtifacts() {
+    const absArtifact = resolve(process.cwd(), 'public/deckbake/landing.webm');
+    await rm(absArtifact, { force: true });
+    await rm(absArtifact.replace(/\.webm$/, '.chapters.vtt'), { force: true });
+  }
+
+  it('does not warn when there are no chapter cues', async () => {
+    const deck = makeDeckWith({});
+    const warn = vi.fn<(msg: string) => void>();
+    const { slideCtx } = setupWithCues(deck, 0, warn);
+    await playwrightBdd().record!(slideCtx, {
+      kind: 'playwright-bdd',
+      options: { feature: 'demo.feature' },
+    });
+    expect(warn).not.toHaveBeenCalled();
+    await cleanupArtifacts();
+  });
+
+  it('warns when cues exist but `clicks:` is missing on the slide', async () => {
+    const deck = makeDeckWith({});
+    const warn = vi.fn<(msg: string) => void>();
+    const { slideCtx } = setupWithCues(deck, 3, warn);
+    await playwrightBdd().record!(slideCtx, {
+      kind: 'playwright-bdd',
+      options: { feature: 'demo.feature' },
+    });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toMatch(
+      /3 chapter cue\(s\).*`clicks:` is not set/,
+    );
+    await cleanupArtifacts();
+  });
+
+  it('warns when `clicks:` does not match the cue count', async () => {
+    const deck = makeDeckWith({ clicks: 2 });
+    const warn = vi.fn<(msg: string) => void>();
+    const { slideCtx } = setupWithCues(deck, 3, warn);
+    await playwrightBdd().record!(slideCtx, {
+      kind: 'playwright-bdd',
+      options: { feature: 'demo.feature' },
+    });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toMatch(
+      /3 chapter cue\(s\).*slide declares `clicks: 2`/,
+    );
+    await cleanupArtifacts();
+  });
+
+  it('is silent when `clicks:` matches the cue count', async () => {
+    const deck = makeDeckWith({ clicks: 3 });
+    const warn = vi.fn<(msg: string) => void>();
+    const { slideCtx } = setupWithCues(deck, 3, warn);
+    await playwrightBdd().record!(slideCtx, {
+      kind: 'playwright-bdd',
+      options: { feature: 'demo.feature' },
+    });
+    expect(warn).not.toHaveBeenCalled();
+    await cleanupArtifacts();
   });
 });

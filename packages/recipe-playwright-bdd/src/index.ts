@@ -32,7 +32,7 @@
 // (No env transport for the tag — positional arg only.)
 
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, stat } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, stat } from 'node:fs/promises';
 import { isAbsolute, join, resolve as resolvePath } from 'node:path';
 import type { ArtifactDefaults, DeckbakePlugin } from '@deckbake/core';
 import { resolvePaths, stageRunner } from './stage.js';
@@ -231,10 +231,32 @@ export function playwrightBdd(opts: PlaywrightBddOptions = {}): DeckbakePlugin {
         }
       }
 
+      // Each chapter cue is a click step for <BrowserCast chapters="...">.
+      // Warn loud at build time when slide `clicks:` drifts from the cue
+      // count, so the deck author hears about it before presentation.
+      const vttPath = `${artifactStem}.chapters.vtt`;
+      let chapterCount = 0;
+      if (existsSync(vttPath)) {
+        chapterCount = countVttCues(await readFile(vttPath, 'utf8'));
+        if (chapterCount > 0) {
+          const declared = ctx.slide?.frontmatter['clicks'];
+          if (typeof declared !== 'number') {
+            ctx.logger.warn(
+              `recipe.playwright-bdd: ${chapterCount} chapter cue(s) in ${tag}.chapters.vtt but \`clicks:\` is not set on the slide — add \`clicks: ${chapterCount}\` to enable click-driven chapter advance`,
+            );
+          } else if (declared !== chapterCount) {
+            ctx.logger.warn(
+              `recipe.playwright-bdd: ${chapterCount} chapter cue(s) in ${tag}.chapters.vtt but slide declares \`clicks: ${declared}\` — values should match`,
+            );
+          }
+        }
+      }
+
       return {
         artifact: artifactPath,
         bytes: sizeBytes,
         durationMs: Date.now() - start,
+        extra: { chapterCount },
       };
     },
   };
@@ -259,4 +281,14 @@ function stripExt(p: string, ext: string): string {
   return p.toLowerCase().endsWith(ext.toLowerCase())
     ? p.slice(0, -ext.length)
     : p;
+}
+
+// Count WebVTT cues by spotting blocks that contain a timecode line
+// (HH:MM:SS.mmm --> HH:MM:SS.mmm). Avoids a full parser dep — cues are
+// `\n\n`-separated and every cue has exactly one timecode line.
+const VTT_TIMECODE_RE =
+  /^\d{2}:\d{2}:\d{2}\.\d{3}\s+-->\s+\d{2}:\d{2}:\d{2}\.\d{3}/m;
+export function countVttCues(vtt: string): number {
+  return vtt.split(/\r?\n\s*\r?\n/).filter((b) => VTT_TIMECODE_RE.test(b))
+    .length;
 }

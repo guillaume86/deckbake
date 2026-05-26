@@ -1,0 +1,11 @@
+{
+  "name": "min-playwright-bdd-steps",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "dependencies": {
+    "@cucumber/cucumber": "^11.0.0",
+    "@playwright/test": "1.60.0",
+    "playwright-bdd": "^8.5.1"
+  }
+}

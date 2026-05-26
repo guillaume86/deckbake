@@ -1,0 +1,5 @@
+# Minimal repro for the playwright-bdd recipe. The `playwright` service is
+# injected by @deckbake/recipe-playwright-bdd via the auto-discovered
+# override at .deckbake/playwright-bdd.compose.yaml — no service body
+# needed here.
+services: {}

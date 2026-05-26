@@ -38,6 +38,26 @@ set -e
 
 mkdir -p /out
 
+# Chromium's MediaRecorder (what Playwright's `video: 'on'` uses) writes
+# WebM without finalising the container Duration element. Browsers then
+# report a ~1s duration and a `seekable` range of [0, ~1s], so they refuse
+# to seek into the recording — which silently breaks <BrowserCast> chapter
+# navigation (every chapter resolves to frame 0). Remuxing through ffmpeg
+# (`-c copy`, no re-encode) rewrites a correct header and makes the file
+# seekable. ffmpeg ships in the Playwright base image (/usr/bin/ffmpeg);
+# fall back to a raw copy if it's ever missing or errors, so a recording is
+# never lost — only its seekability.
+remux_or_copy() {
+    src="$1"
+    dst="$2"
+    if command -v ffmpeg >/dev/null 2>&1 &&
+        ffmpeg -y -loglevel error -i "${src}" -c copy "${dst}"; then
+        return 0
+    fi
+    echo "warning: ffmpeg remux failed; copying raw webm (chapters won't seek)" >&2
+    cp "${src}" "${dst}"
+}
+
 # Find the video produced by Playwright's `video: 'on'`. On failure we
 # keep it under a `.failed.webm` stem so a re-run with the same tag
 # doesn't clobber the last-passing artifact.
@@ -64,7 +84,7 @@ if [ "${test_exit}" -ne 0 ]; then
     echo "FAILED: video copied to /out/${tag}.failed.webm" >&2
     exit "${test_exit}"
 fi
-cp "${video}" "/out/${tag}.webm"
+remux_or_copy "${video}" "/out/${tag}.webm"
 echo "wrote /out/${tag}.webm"
 
 # Best-effort sidecars next to the webm. The Vue player consumes them

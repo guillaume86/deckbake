@@ -21,6 +21,18 @@ export interface RunTapeOptions {
   readonly defaultWaitMs?: number;
   readonly defaultDelayMs?: number;
   readonly expectTimeoutMs?: number;
+  // Budget for the shell to exit after EOT is sent (separate from
+  // expectTimeoutMs, which is the mid-tape per-`expect` budget). A
+  // well-behaved bash exits in <100ms; if the shell doesn't exit within
+  // this window we kill it. Defaults to 3000.
+  //
+  // Why this exists: on Windows + conpty, node-pty's `onExit` can fail
+  // to fire after the underlying process is gone (the conpty agent
+  // crashes with `AttachConsole failed` against `docker.exe`). Without a
+  // cap here, the post-EOT race waits the full `expectTimeoutMs` —
+  // which is sized for slow mid-tape `expect` waits (minutes) and turns
+  // the silent post-EOT phase into a multi-minute hang.
+  readonly gracefulExitMs?: number;
   readonly title?: string;
   readonly now?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
@@ -55,6 +67,7 @@ export async function runInstructions(
   const cols = opts.cols ?? 100;
   const rows = opts.rows ?? 30;
   const expectTimeoutMs = opts.expectTimeoutMs ?? 30_000;
+  const gracefulExitMs = opts.gracefulExitMs ?? 3_000;
 
   const startedAt = now();
   const writer = await AsciicastWriter.open(opts.castPath, {
@@ -116,9 +129,12 @@ export async function runInstructions(
     }
     await sleepFn(state.waitMs);
     pty.write('\x04'); // EOT — graceful shell exit.
+    // Bash exits in <100ms after EOT. Anything past gracefulExitMs is a
+    // wedged shell — kill it rather than waiting expectTimeoutMs (which
+    // is sized for slow `expect` waits mid-tape, not for shell exit).
     await Promise.race([
       exitPromise,
-      sleepFn(expectTimeoutMs).then(() => pty.kill()),
+      sleepFn(gracefulExitMs).then(() => pty.kill()),
     ]);
   } finally {
     dataSub.dispose();

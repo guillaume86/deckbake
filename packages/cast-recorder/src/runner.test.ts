@@ -128,6 +128,45 @@ describe('runInstructions', () => {
     await rm(path, { force: true });
   });
 
+  it('kills the shell after gracefulExitMs when onExit never fires (separate from expectTimeoutMs)', async () => {
+    const path = join(tmpdir(), `deckbake-runner-graceful-${Date.now()}.cast`);
+    const fake = makeFakePty();
+    let killed = false;
+    // Override kill so it does NOT synthesize an onExit. This mirrors
+    // the Windows/conpty failure mode where pty.onExit never fires
+    // after the underlying process is gone.
+    fake.kill = () => {
+      killed = true;
+    };
+    // Track sleeps so we can prove the post-EOT race used gracefulExitMs,
+    // not expectTimeoutMs.
+    const slept: number[] = [];
+    const sleep = (ms: number) => {
+      slept.push(ms);
+      return Promise.resolve();
+    };
+
+    const result = await runInstructions([], {
+      tapePath: '',
+      castPath: path,
+      shellCmd: ['fake'],
+      defaultWaitMs: 0,
+      defaultDelayMs: 0,
+      expectTimeoutMs: 600_000,
+      gracefulExitMs: 50,
+      sleep,
+      ptyFactory: async () => fake,
+    });
+
+    expect(killed).toBe(true);
+    expect(result.exitCode).toBe(0);
+    // The post-EOT race must sleep gracefulExitMs (50), never the full
+    // expectTimeoutMs (600_000). Conflating them was the 10-minute hang.
+    expect(slept).toContain(50);
+    expect(slept).not.toContain(600_000);
+    await rm(path, { force: true });
+  });
+
   it('wait/delay directives mutate per-instruction timing', async () => {
     const path = join(tmpdir(), `deckbake-runner-wait-${Date.now()}.cast`);
     const fake = makeFakePty();

@@ -24,6 +24,10 @@ export interface AsciinemaOptions {
   readonly shell?: string;
   // Per-`#$ expect` timeout (ms). Mirrors asciinema-automation's --timeout.
   readonly expectTimeoutMs?: number;
+  // How long to wait for the tape shell to exit after EOT is sent before
+  // killing it. Defaults to 3000ms — well-behaved bash exits in <100ms.
+  // Override if the consumer's image runs slow shutdown traps.
+  readonly gracefulExitMs?: number;
 }
 
 const ARTIFACT_DEFAULTS: ArtifactDefaults = {
@@ -112,6 +116,7 @@ export function asciinema(opts: AsciinemaOptions = {}): DeckbakePlugin {
           cols: opts.cols ?? 100,
           rows: opts.rows ?? 30,
           expectTimeoutMs: opts.expectTimeoutMs ?? 600_000,
+          gracefulExitMs: opts.gracefulExitMs ?? 3_000,
           onInstruction(instr) {
             // Surface typed lines + their expect markers on the task's
             // sub-row. Skip wait/delay/sendControl/sendArrow — they're

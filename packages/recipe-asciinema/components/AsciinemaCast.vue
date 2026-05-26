@@ -262,14 +262,16 @@ onBeforeUnmount(() => {
   border-radius: 4px;
 }
 .ac-focus-hint {
-  display: none;
+  /* visibility (not display) so the line's space is reserved — focusing
+     the player must not shift the layout. */
+  visibility: hidden;
   flex: 0 0 auto;
   font-size: 0.7em;
   line-height: 1.4;
   opacity: 0.75;
 }
 .asciinema-cast-wrap:focus-within .ac-focus-hint {
-  display: block;
+  visibility: visible;
 }
 .ac-focus-hint kbd {
   font-family: inherit;

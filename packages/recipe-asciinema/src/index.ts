@@ -3,7 +3,11 @@ import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { runTape } from '@deckbake/cast-recorder';
-import type { ArtifactDefaults, DeckbakePlugin } from '@deckbake/core';
+import type {
+  ArtifactDefaults,
+  DeckbakePlugin,
+  WrittenText,
+} from '@deckbake/core';
 
 export interface AsciinemaOptions {
   // Service handle to dispatch the recording against. Defaults to
@@ -72,9 +76,31 @@ export function asciinema(opts: AsciinemaOptions = {}): DeckbakePlugin {
       }
 
       const service = ctx.services.require(via);
-      const prefix = service.interactiveShellPrefix ?? [];
       const shell = opts.shell ?? 'bash';
-      const shellCmd = [...prefix, shell];
+
+      // Bash gets a generated rcfile + protocol env so the consumer's
+      // image doesn't have to bake PS1/PROMPT_COMMAND/pager-neutralisation
+      // into its Dockerfile. Other shells (zsh, dash) fall through with
+      // env-only — they're rare for tapes and we don't yet have a per-shell
+      // contract.
+      let rcfileHandle: WrittenText | undefined;
+      let shellArgs: readonly string[] = [shell];
+      const env: Record<string, string> = { ...PROTOCOL_PTY_ENV };
+
+      if (shell === 'bash' && service.writeText) {
+        rcfileHandle = await service.writeText(BASH_RCFILE, {
+          suffix: '.bashrc',
+        });
+        shellArgs = [shell, '--rcfile', rcfileHandle.path];
+      }
+
+      if (!service.interactiveShell) {
+        throw new Error(
+          `recipe.asciinema: service '${via}' does not implement interactiveShell() — required to drive a tape`,
+        );
+      }
+      const spec = service.interactiveShell({ env, args: shellArgs });
+      const shellCmd = spec.cmd;
 
       const task = ctx.task;
       try {
@@ -82,6 +108,7 @@ export function asciinema(opts: AsciinemaOptions = {}): DeckbakePlugin {
           tapePath,
           castPath,
           shellCmd,
+          ...(spec.env !== undefined ? { env: spec.env } : {}),
           cols: opts.cols ?? 100,
           rows: opts.rows ?? 30,
           expectTimeoutMs: opts.expectTimeoutMs ?? 600_000,
@@ -115,11 +142,38 @@ export function asciinema(opts: AsciinemaOptions = {}): DeckbakePlugin {
           durationMs: result.durationMs,
         };
       } finally {
+        if (rcfileHandle) await rcfileHandle.cleanup();
         if (synthCleanup) await synthCleanup();
       }
     },
   };
 }
+
+// Bash init the cast-recorder needs every tape to run under. Sourced
+// before any tape command, isolated from the user's history, with a
+// deterministic prompt. Sourcing /etc/bash.bashrc + ~/.bashrc first
+// preserves any consumer-image PATH/alias setup; our exports run last
+// so they win.
+const BASH_RCFILE = `# deckbake cast-recorder: generated; do not edit.
+[ -f /etc/bash.bashrc ] && . /etc/bash.bashrc
+[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
+export PS1='\\n>>> '
+export PS2='>>> '
+export HISTFILE=/dev/null
+unset PROMPT_COMMAND
+`;
+
+// PTY-time / subshell env. TERM + COLORTERM are read at PTY allocation
+// before the shell starts, so they can't live in the rcfile. The pager
+// trio (PAGER/GIT_PAGER/LESS) must leak into subprocesses (git, less,
+// man) so we set them on the exec env rather than relying on the rcfile.
+const PROTOCOL_PTY_ENV: Readonly<Record<string, string>> = {
+  TERM: 'xterm-256color',
+  COLORTERM: 'truecolor',
+  PAGER: 'cat',
+  GIT_PAGER: 'cat',
+  LESS: 'FRX',
+};
 
 export default asciinema;
 

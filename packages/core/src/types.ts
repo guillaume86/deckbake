@@ -108,17 +108,53 @@ function formatStream(name: 'stderr' | 'stdout', s: string): string {
   return `\n  ${name}: ${tail}`;
 }
 
+export interface InteractiveShellOptions {
+  readonly env?: Readonly<Record<string, string>>;
+  readonly args: readonly string[];
+}
+
+export interface InteractiveShellSpec {
+  // argv for spawnPty / child_process.spawn — already includes any
+  // service-side wrapper (e.g. `docker compose ... exec -it -e K=V <svc>`).
+  readonly cmd: readonly string[];
+  // env to pass to the PTY itself. driver-compose returns undefined here
+  // because the env is already baked into `cmd` as `-e` flags; driver-local
+  // returns the env so the host-spawned PTY inherits it.
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+export interface WriteTextOptions {
+  // Suffix appended to the generated filename so the rcfile lands with a
+  // recognisable extension (e.g. `.bashrc`). Not load-bearing.
+  readonly suffix?: string;
+}
+
+export interface WrittenText {
+  // The path the in-service shell will read the file from. For
+  // driver-compose this is a path inside the container; for driver-local
+  // it's a host path.
+  readonly path: string;
+  cleanup(): Promise<void>;
+}
+
 export interface ServiceHandle {
   readonly driver: string;
   readonly name: string;
   readonly exec?: ExecFn;
-  // Command-line prefix that, prepended to a logical interactive command,
-  // dispatches it to this service with a TTY attached. driver-local omits
-  // it (recorder spawns the shell directly); driver-compose sets it to the
-  // `docker compose ... exec -it <svc>` form so a host-side pty can drive
-  // a process inside the container. Recipe plugins read this via
-  // ctx.services.require(via) and prepend it to their own shell command.
-  readonly interactiveShellPrefix?: readonly string[];
+  // Build the argv (+ optional env) for a TTY-attached interactive shell
+  // dispatched through this service. driver-compose returns the full
+  // `docker compose ... exec -it -e K=V <svc> <args>` form; driver-local
+  // returns the args verbatim with env passed through to the host PTY.
+  // Recipe plugins (e.g. recipe-asciinema's pty driver) call this and
+  // spread the result into spawnPty.
+  interactiveShell?(opts: InteractiveShellOptions): InteractiveShellSpec;
+  // Place text content inside the service at a path the in-service shell
+  // can read. driver-compose stages on the host then `docker compose cp`s
+  // into the container (no in-container shell/coreutils required — works
+  // on distroless); driver-local writes to host tmp and returns the host
+  // path. Recipe plugins use this to ship rcfiles, small fixtures, etc.,
+  // without the consumer baking them into the image.
+  writeText?(content: string, opts?: WriteTextOptions): Promise<WrittenText>;
   readonly [key: string]: unknown;
 }
 

@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import {
   createLogger,
   createPipelineContext,
@@ -109,5 +111,52 @@ describe('driver-local', () => {
       expect(e.cmd).toEqual(['node', '-e', 'process.exit(7)']);
       expect(e.exitCode).toBe(7);
     }
+  });
+
+  it('interactiveShell returns args verbatim and threads env onto the PTY (no docker boundary)', async () => {
+    const services = createServiceRegistry();
+    const ctx = createPipelineContext({
+      deck: emptyDeck(),
+      services,
+      logger: createLogger(),
+    });
+    await local().buildStart?.(ctx);
+    const handle = services.require('local:host');
+
+    const spec = handle.interactiveShell?.({
+      env: { TERM: 'xterm-256color' },
+      args: ['bash', '--rcfile', '/tmp/x'],
+    });
+    expect(spec?.cmd).toEqual(['bash', '--rcfile', '/tmp/x']);
+    expect(spec?.env).toEqual({ TERM: 'xterm-256color' });
+
+    // env: undefined → spec.env is undefined too (don't pass an empty
+    // object through to spawnPty for no reason).
+    const noEnv = handle.interactiveShell?.({ args: ['bash'] });
+    expect(noEnv?.cmd).toEqual(['bash']);
+    expect(noEnv?.env).toBeUndefined();
+  });
+
+  it('writeText writes to host tmp and returns a cleanup that deletes the file', async () => {
+    const services = createServiceRegistry();
+    const ctx = createPipelineContext({
+      deck: emptyDeck(),
+      services,
+      logger: createLogger(),
+    });
+    await local().buildStart?.(ctx);
+    const handle = services.require('local:host');
+
+    const written = await handle.writeText?.('hello bash\n', {
+      suffix: '.bashrc',
+    });
+    expect(written?.path).toContain(tmpdir());
+    expect(written?.path.endsWith('.bashrc')).toBe(true);
+
+    const onDisk = await readFile(written!.path, 'utf8');
+    expect(onDisk).toBe('hello bash\n');
+
+    await written?.cleanup();
+    await expect(readFile(written!.path, 'utf8')).rejects.toThrow();
   });
 });

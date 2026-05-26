@@ -1,10 +1,18 @@
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   type DeckbakePlugin,
   ExecError,
   type ExecFn,
   type ExecOptions,
   type ExecResult,
+  type InteractiveShellOptions,
+  type InteractiveShellSpec,
+  type WriteTextOptions,
+  type WrittenText,
 } from '@deckbake/core';
 
 export function local(): DeckbakePlugin {
@@ -16,12 +24,39 @@ export function local(): DeckbakePlugin {
         driver: 'local',
         name: 'host',
         exec: spawnHost,
-        // Empty prefix = recipe spawns the shell directly on the host.
-        // This is the local-side fulfilment of the 'interactive-shell'
-        // capability — driver-compose returns a docker-exec prefix; we
-        // return nothing because we ARE the host.
-        interactiveShellPrefix: [],
+        // No docker boundary to cross — the recipe's args ARE the argv,
+        // and env propagates straight to the host-spawned PTY. The
+        // compose-side equivalent bakes `-e K=V` into `cmd` instead.
+        interactiveShell(opts: InteractiveShellOptions): InteractiveShellSpec {
+          return opts.env !== undefined
+            ? { cmd: opts.args, env: opts.env }
+            : { cmd: opts.args };
+        },
+        writeText(
+          content: string,
+          opts?: WriteTextOptions,
+        ): Promise<WrittenText> {
+          return writeTextLocal(content, opts);
+        },
       });
+    },
+  };
+}
+
+async function writeTextLocal(
+  content: string,
+  opts?: WriteTextOptions,
+): Promise<WrittenText> {
+  const suffix = opts?.suffix ?? '';
+  const path = join(
+    tmpdir(),
+    `deckbake-${randomBytes(8).toString('hex')}${suffix}`,
+  );
+  await writeFile(path, content, 'utf8');
+  return {
+    path,
+    cleanup: async () => {
+      await rm(path, { force: true }).catch(() => undefined);
     },
   };
 }

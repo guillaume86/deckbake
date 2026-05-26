@@ -1,6 +1,17 @@
+import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { type DeckbakePlugin, ExecError, type ExecFn } from '@deckbake/core';
+import {
+  type DeckbakePlugin,
+  ExecError,
+  type ExecFn,
+  type InteractiveShellOptions,
+  type InteractiveShellSpec,
+  type WriteTextOptions,
+  type WrittenText,
+} from '@deckbake/core';
 import { defaultProjectName } from './project.js';
 import { runSpawn } from './spawn.js';
 
@@ -107,7 +118,8 @@ export function compose(opts: ComposeOptions): DeckbakePlugin {
           // `-it` (TTY + STDIN) is the right form for interactive callers
           // like recipe-asciinema's pty driver; the non-interactive `exec`
           // above uses `-T` instead.
-          interactiveShellPrefix: ['docker', ...baseArgs, 'exec', '-it', svc],
+          interactiveShell: buildInteractiveShell({ service: svc, baseArgs }),
+          writeText: buildWriteText({ service: svc, baseArgs }),
         });
       }
     },
@@ -139,6 +151,88 @@ export function compose(opts: ComposeOptions): DeckbakePlugin {
 export default compose;
 
 export { defaultProjectName } from './project.js';
+
+function buildInteractiveShell(args: {
+  service: string;
+  baseArgs: readonly string[];
+}): (opts: InteractiveShellOptions) => InteractiveShellSpec {
+  return (opts) => {
+    const envFlags: string[] = [];
+    if (opts.env) {
+      for (const [k, v] of Object.entries(opts.env)) {
+        envFlags.push('-e', `${k}=${v}`);
+      }
+    }
+    return {
+      cmd: [
+        'docker',
+        ...args.baseArgs,
+        'exec',
+        '-it',
+        ...envFlags,
+        args.service,
+        ...opts.args,
+      ],
+      // env is already in `cmd` as `-e` flags — don't duplicate it onto the
+      // host-side PTY, where it would be ignored anyway (docker exec doesn't
+      // inherit the parent process env).
+    };
+  };
+}
+
+function buildWriteText(args: {
+  service: string;
+  baseArgs: readonly string[];
+}): (content: string, opts?: WriteTextOptions) => Promise<WrittenText> {
+  return async (content, opts) => {
+    // Drop the file in the container at `/tmp/deckbake-<rand><suffix>`.
+    // /tmp is writable on virtually every image and gets torn down with
+    // the container at compose-down. We pre-stage the content on the
+    // host then `docker compose cp` so we don't depend on a shell or
+    // coreutils inside the container (works on distroless / busybox-light
+    // targets).
+    const suffix = opts?.suffix ?? '';
+    const containerPath = `/tmp/deckbake-${randomBytes(8).toString('hex')}${suffix}`;
+    const stagingDir = await mkdtemp(join(tmpdir(), 'deckbake-stage-'));
+    const stagingPath = join(stagingDir, `payload${suffix}`);
+    await writeFile(stagingPath, content, 'utf8');
+
+    const cpArgs = [
+      ...args.baseArgs,
+      'cp',
+      stagingPath,
+      `${args.service}:${containerPath}`,
+    ];
+    const cp = await runSpawn(['docker', ...cpArgs]);
+    if (cp.exitCode !== 0) {
+      await rm(stagingDir, { recursive: true, force: true }).catch(
+        () => undefined,
+      );
+      throw new ExecError(['docker', ...cpArgs], cp);
+    }
+
+    return {
+      path: containerPath,
+      cleanup: async () => {
+        // Host-side cleanup is always safe; container-side cleanup is
+        // best-effort (container may have exited by now).
+        await rm(stagingDir, { recursive: true, force: true }).catch(
+          () => undefined,
+        );
+        const rmArgs = [
+          ...args.baseArgs,
+          'exec',
+          '-T',
+          args.service,
+          'rm',
+          '-f',
+          containerPath,
+        ];
+        await runSpawn(['docker', ...rmArgs]).catch(() => undefined);
+      },
+    };
+  };
+}
 
 function composeExec(args: {
   service: string;

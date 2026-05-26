@@ -329,6 +329,118 @@ describe('compose() — override auto-discovery', () => {
   });
 });
 
+describe('compose() — interactiveShell builder', () => {
+  it('builds `docker compose ... exec -it <svc> <args>` when no env is passed', async () => {
+    runSpawnMock.mockResolvedValueOnce(ok());
+    const ctx = makeCtx({ execute: true, keepUp: false, failFast: false });
+    const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
+    await driver.buildStart?.(ctx);
+
+    const handle = ctx.services.require('compose:recorder');
+    const spec = handle.interactiveShell?.({ args: ['bash'] });
+
+    expect(spec?.cmd).toEqual([
+      'docker',
+      'compose',
+      '-p',
+      'deckbake-walking-skeleton',
+      '-f',
+      expect.stringMatching(/walking-skeleton[\\/]compose\.yaml$/),
+      'exec',
+      '-it',
+      'recorder',
+      'bash',
+    ]);
+    // env stays out of spec.env because it's baked into spec.cmd as -e flags
+    // (none in this case); the host PTY would discard it anyway.
+    expect(spec?.env).toBeUndefined();
+  });
+
+  it('injects env as -e K=V flags before the service name', async () => {
+    runSpawnMock.mockResolvedValueOnce(ok());
+    const ctx = makeCtx({ execute: true, keepUp: false, failFast: false });
+    const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
+    await driver.buildStart?.(ctx);
+
+    const handle = ctx.services.require('compose:recorder');
+    const spec = handle.interactiveShell?.({
+      env: { TERM: 'xterm-256color', PAGER: 'cat' },
+      args: ['bash', '--rcfile', '/tmp/x'],
+    });
+
+    expect(spec?.cmd).toContain('-e');
+    expect(spec?.cmd).toContain('TERM=xterm-256color');
+    expect(spec?.cmd).toContain('PAGER=cat');
+    const svcIdx = spec?.cmd.indexOf('recorder') ?? -1;
+    expect(spec?.cmd[svcIdx + 1]).toBe('bash');
+    expect(spec?.cmd[svcIdx + 2]).toBe('--rcfile');
+    expect(spec?.cmd[svcIdx + 3]).toBe('/tmp/x');
+    // env flags sit between `-it` and the service name.
+    expect(svcIdx).toBeGreaterThan(
+      spec?.cmd.indexOf('TERM=xterm-256color') ?? -1,
+    );
+  });
+});
+
+describe('compose() — writeText', () => {
+  it('shells out to `docker compose cp <staging> <svc>:<containerPath>` and returns the container path', async () => {
+    runSpawnMock.mockResolvedValueOnce(ok()); // up
+    const ctx = makeCtx({ execute: true, keepUp: false, failFast: false });
+    const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
+    await driver.buildStart?.(ctx);
+    runSpawnMock.mockClear();
+    runSpawnMock.mockResolvedValueOnce(ok()); // cp
+
+    const handle = ctx.services.require('compose:recorder');
+    const written = await handle.writeText?.('hello\n', { suffix: '.bashrc' });
+
+    expect(written?.path).toMatch(/^\/tmp\/deckbake-[0-9a-f]{16}\.bashrc$/);
+
+    const cpArgv = callArgv(0);
+    expect(cpArgv[0]).toBe('docker');
+    expect(cpArgv).toContain('cp');
+    const cpIdx = cpArgv.indexOf('cp');
+    // staging path is absolute and exists; container target uses the service name
+    expect(cpArgv[cpIdx + 1]).toMatch(/payload\.bashrc$/);
+    expect(cpArgv[cpIdx + 2]).toBe(`recorder:${written?.path}`);
+  });
+
+  it('cleanup runs `docker compose exec -T <svc> rm -f <containerPath>` and swallows errors', async () => {
+    runSpawnMock.mockResolvedValueOnce(ok()); // up
+    const ctx = makeCtx({ execute: true, keepUp: false, failFast: false });
+    const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
+    await driver.buildStart?.(ctx);
+    runSpawnMock.mockClear();
+    runSpawnMock.mockResolvedValueOnce(ok()); // cp
+    runSpawnMock.mockResolvedValueOnce(fail(1, 'container gone')); // rm
+
+    const handle = ctx.services.require('compose:recorder');
+    const written = await handle.writeText?.('hi', { suffix: '.bashrc' });
+
+    // Cleanup must not throw even if the container-side rm fails.
+    await expect(written?.cleanup()).resolves.toBeUndefined();
+
+    const rmArgv = callArgv(1);
+    expect(rmArgv).toContain('rm');
+    expect(rmArgv).toContain('-f');
+    expect(rmArgv[rmArgv.length - 1]).toBe(written?.path);
+  });
+
+  it('throws ExecError when `docker compose cp` exits non-zero', async () => {
+    runSpawnMock.mockResolvedValueOnce(ok()); // up
+    const ctx = makeCtx({ execute: true, keepUp: false, failFast: false });
+    const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
+    await driver.buildStart?.(ctx);
+    runSpawnMock.mockClear();
+    runSpawnMock.mockResolvedValueOnce(fail(1, 'No such file')); // cp
+
+    const handle = ctx.services.require('compose:recorder');
+    await expect(
+      handle.writeText?.('x', { suffix: '.bashrc' }),
+    ).rejects.toMatchObject({ name: 'ExecError', exitCode: 1 });
+  });
+});
+
 describe('compose() — composeExec', () => {
   async function setupHandle(): Promise<
     ReturnType<typeof createPipelineContext>

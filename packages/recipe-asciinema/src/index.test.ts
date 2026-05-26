@@ -6,10 +6,23 @@ import {
   createPipelineContext,
   createServiceRegistry,
   type Deck,
+  type InteractiveShellOptions,
+  type InteractiveShellSpec,
   type Recipe,
+  type ServiceHandle,
+  type Slide,
+  type WriteTextOptions,
+  type WrittenText,
+  withSlide,
 } from '@deckbake/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { asciinema } from './index.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { runTapeMock } = vi.hoisted(() => ({
+  runTapeMock: vi.fn(),
+}));
+vi.mock('@deckbake/cast-recorder', () => ({ runTape: runTapeMock }));
+
+const { asciinema } = await import('./index.js');
 
 let workDir = '';
 
@@ -99,5 +112,165 @@ describe('recipe-asciinema', () => {
     };
     const issues = plugin.validate?.(recipe, makeCtx(makeDeck())) ?? [];
     expect(issues).toEqual([]);
+  });
+});
+
+describe('recipe-asciinema — record() shell handoff', () => {
+  beforeEach(() => {
+    runTapeMock.mockReset();
+    runTapeMock.mockResolvedValue({
+      castPath: 'unused',
+      bytes: 42,
+      durationMs: 5,
+      exitCode: 0,
+    });
+  });
+
+  function makeSlide(): Slide {
+    return {
+      index: 1,
+      title: 'demo',
+      hidden: false,
+      recipe: { kind: 'asciinema', options: {}, artifact: 'demo.cast' },
+    };
+  }
+
+  function makeMockService(): {
+    handle: ServiceHandle;
+    writeTextMock: ReturnType<typeof vi.fn>;
+    interactiveShellMock: ReturnType<typeof vi.fn>;
+    cleanupMock: ReturnType<typeof vi.fn>;
+  } {
+    const cleanupMock = vi.fn().mockResolvedValue(undefined);
+    const writtenText: WrittenText = {
+      path: '/tmp/deckbake-fake.bashrc',
+      cleanup: cleanupMock,
+    };
+    const writeTextMock = vi
+      .fn<(content: string, opts?: WriteTextOptions) => Promise<WrittenText>>()
+      .mockResolvedValue(writtenText);
+    const interactiveShellMock = vi
+      .fn<(opts: InteractiveShellOptions) => InteractiveShellSpec>()
+      .mockImplementation((opts) => ({
+        cmd: ['docker', 'compose', 'exec', '-it', 'recorder', ...opts.args],
+        // Pretend env was baked into cmd as -e flags (compose-style).
+      }));
+    const handle: ServiceHandle = {
+      driver: 'compose',
+      name: 'recorder',
+      interactiveShell: interactiveShellMock,
+      writeText: writeTextMock,
+    };
+    return { handle, writeTextMock, interactiveShellMock, cleanupMock };
+  }
+
+  it('writes BASH_RCFILE through writeText, threads --rcfile into shell args, and runs cleanup', async () => {
+    const { handle, writeTextMock, interactiveShellMock, cleanupMock } =
+      makeMockService();
+    const deck = makeDeck();
+    const services = createServiceRegistry();
+    services.set('compose:recorder', handle);
+    const baseCtx = createPipelineContext({
+      deck,
+      services,
+      logger: createLogger(),
+    });
+    const ctx = withSlide(baseCtx, makeSlide());
+
+    const plugin = asciinema({ via: 'compose:recorder' });
+    const recipe: Recipe = {
+      kind: 'asciinema',
+      artifact: 'demo.cast',
+      options: { inline: 'echo hi\n' },
+    };
+
+    await plugin.record?.(ctx, recipe);
+
+    // The rcfile content is the bash protocol bootstrap — leading-\n PS1,
+    // HISTFILE=/dev/null, PROMPT_COMMAND unset. We assert on the
+    // invariants, not byte-for-byte, so future edits to the rcfile don't
+    // break the test.
+    expect(writeTextMock).toHaveBeenCalledTimes(1);
+    const [rcContent, rcOpts] = writeTextMock.mock.calls[0]!;
+    expect(rcOpts).toEqual({ suffix: '.bashrc' });
+    expect(rcContent).toMatch(/PS1=/);
+    expect(rcContent).toMatch(/HISTFILE=\/dev\/null/);
+    expect(rcContent).toMatch(/unset PROMPT_COMMAND/);
+
+    expect(interactiveShellMock).toHaveBeenCalledTimes(1);
+    const shellCall = interactiveShellMock.mock.calls[0]![0];
+    // protocol env keys must arrive on the exec call (compose translates
+    // these into `-e K=V`; local threads them onto the host PTY).
+    expect(shellCall.env).toMatchObject({
+      TERM: 'xterm-256color',
+      COLORTERM: 'truecolor',
+      PAGER: 'cat',
+      GIT_PAGER: 'cat',
+      LESS: 'FRX',
+    });
+    expect(shellCall.args).toEqual([
+      'bash',
+      '--rcfile',
+      '/tmp/deckbake-fake.bashrc',
+    ]);
+
+    // cleanup must run even on the happy path.
+    expect(cleanupMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips the rcfile path when shell is not bash (env-only contract)', async () => {
+    const { handle, writeTextMock, interactiveShellMock, cleanupMock } =
+      makeMockService();
+    const deck = makeDeck();
+    const services = createServiceRegistry();
+    services.set('compose:recorder', handle);
+    const baseCtx = createPipelineContext({
+      deck,
+      services,
+      logger: createLogger(),
+    });
+    const ctx = withSlide(baseCtx, makeSlide());
+
+    const plugin = asciinema({ via: 'compose:recorder', shell: 'zsh' });
+    const recipe: Recipe = {
+      kind: 'asciinema',
+      artifact: 'demo.cast',
+      options: { inline: 'echo hi\n' },
+    };
+    await plugin.record?.(ctx, recipe);
+
+    expect(writeTextMock).not.toHaveBeenCalled();
+    expect(cleanupMock).not.toHaveBeenCalled();
+    expect(interactiveShellMock.mock.calls[0]![0].args).toEqual(['zsh']);
+  });
+
+  it('still runs rcfile cleanup when the tape shell exits non-zero', async () => {
+    runTapeMock.mockResolvedValueOnce({
+      castPath: 'unused',
+      bytes: 0,
+      durationMs: 1,
+      exitCode: 1,
+    });
+    const { handle, cleanupMock } = makeMockService();
+    const deck = makeDeck();
+    const services = createServiceRegistry();
+    services.set('compose:recorder', handle);
+    const baseCtx = createPipelineContext({
+      deck,
+      services,
+      logger: createLogger(),
+    });
+    const ctx = withSlide(baseCtx, makeSlide());
+
+    const plugin = asciinema({ via: 'compose:recorder' });
+    const recipe: Recipe = {
+      kind: 'asciinema',
+      artifact: 'demo.cast',
+      options: { inline: 'echo hi\n' },
+    };
+    await expect(plugin.record?.(ctx, recipe)).rejects.toThrow(
+      /tape shell exited 1/,
+    );
+    expect(cleanupMock).toHaveBeenCalledTimes(1);
   });
 });

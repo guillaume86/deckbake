@@ -60,7 +60,6 @@ export interface ExecOptions {
   readonly env?: Readonly<Record<string, string>>;
   readonly stdin?: string | Uint8Array;
   readonly via?: string;
-  readonly tee?: string;
   readonly allowNonZero?: boolean;
   // Fires once per stdout line as it arrives (line-buffered). Callers
   // typically funnel selected lines into `ctx.task?.detail(...)` so the
@@ -301,9 +300,9 @@ export interface BuildSummary {
 // `requires` the capabilities they need. The runtime checks at the
 // configResolved boundary that every requirement is satisfied.
 //
-// The capability vocabulary is intentionally small (today: 'exec' and
-// 'interactive-shell'). New strings emerge only when a real recipe needs
-// one.
+// The capability vocabulary is intentionally small (today: 'exec',
+// 'interactive-shell', 'compose-overrides'). New strings emerge only when
+// a real recipe needs one.
 export interface CapabilityDeclaration {
   readonly provides?: readonly string[];
   readonly requires?: readonly string[];

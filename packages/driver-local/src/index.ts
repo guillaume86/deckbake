@@ -95,8 +95,11 @@ function runSpawn(
 
     let stdout = '';
     let stderr = '';
+    const outBuffer = lineBuffer(opts?.onStdout);
     child.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString('utf8');
+      const s = chunk.toString('utf8');
+      stdout += s;
+      outBuffer.push(s);
     });
     child.stderr.on('data', (chunk: Buffer) => {
       stderr += chunk.toString('utf8');
@@ -104,6 +107,7 @@ function runSpawn(
 
     child.on('error', reject);
     child.on('close', (code) => {
+      outBuffer.flush();
       resolvePromise({ stdout, stderr, exitCode: code ?? 0 });
     });
 
@@ -122,4 +126,35 @@ function runSpawn(
 function buildEnv(opts?: ExecOptions): NodeJS.ProcessEnv | undefined {
   if (!opts?.env) return undefined;
   return { ...process.env, ...opts.env };
+}
+
+// Line-buffers an incoming stream and fires `onLine(line)` per complete
+// line (with trailing \r and \n stripped). On flush, the remaining tail
+// (no trailing newline) is emitted as one final line if non-empty. Mirrors
+// driver-compose's copy — kept local until a third driver wants it.
+function lineBuffer(onLine: ((line: string) => void) | undefined): {
+  push: (chunk: string) => void;
+  flush: () => void;
+} {
+  if (!onLine) {
+    return { push: () => {}, flush: () => {} };
+  }
+  let tail = '';
+  return {
+    push(chunk) {
+      tail += chunk;
+      let idx = tail.indexOf('\n');
+      while (idx !== -1) {
+        const line = tail.slice(0, idx).replace(/\r$/, '');
+        if (line) onLine(line);
+        tail = tail.slice(idx + 1);
+        idx = tail.indexOf('\n');
+      }
+    },
+    flush() {
+      const remainder = tail.replace(/\r$/, '');
+      if (remainder) onLine(remainder);
+      tail = '';
+    },
+  };
 }

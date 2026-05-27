@@ -55,6 +55,24 @@ describe('driver-local', () => {
     expect(result.stdout).toBe('hello');
   });
 
+  it('fires onStdout once per line (line-buffered)', async () => {
+    const services = createServiceRegistry();
+    const ctx = createPipelineContext({
+      deck: emptyDeck(),
+      services,
+      logger: createLogger(),
+    });
+    await local().buildStart?.(ctx);
+
+    const lines: string[] = [];
+    const result = await ctx.exec(
+      ['node', '-e', 'console.log("a"); console.log("b"); console.log("c")'],
+      { via: 'local:host', onStdout: (line) => lines.push(line) },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(lines).toEqual(['a', 'b', 'c']);
+  });
+
   it('throws ExecError on non-zero exit by default', async () => {
     const services = createServiceRegistry();
     const ctx = createPipelineContext({

@@ -212,6 +212,7 @@ compiled `dist/` output (`files: ["dist", "components"]`).
 
 - Open question on the plugin contract → see `CLAUDE.md` ("Open questions
   to resolve in code").
-- Real-world requirement check → see `USECASES.md`.
+- Real-world requirement check → see the canonical consumer at
+  `../mpleo-demos` (and `CLAUDE.md` "Non-goals & scope boundaries").
 - Design changes to `packages/core/src/types.ts` → update
   `packages/core/src/__pressure_test__/example.ts` to keep it honest.

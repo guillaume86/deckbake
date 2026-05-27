@@ -1,7 +1,7 @@
 // recipe-playwright-bdd — browser recording via Playwright + BDD, with
 // the <BrowserCast> Slidev component.
 //
-// Phase 10 design (see PHASES.md + BUILD-MODEL.md):
+// Phase 10 design (see CLAUDE.md "Capabilities"):
 //   - The recipe owns the runtime. It ships a Dockerfile + entrypoint
 //     under `image/`, staged into `<deck.dir>/.deckbake/playwright-runner/`
 //     at the recipe's configResolved hook.

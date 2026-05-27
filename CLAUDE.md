@@ -21,9 +21,9 @@ own description, in CI if you want, before each show."
 The core stays small on purpose. Anything that smells project-specific (a
 specific docker layout, a specific app, a specific BDD step library) is
 either a plugin or lives in the consumer's repo. **Resist baking consumer
-specifics into core**; the canonical first consumer is documented in
-[USECASES.md](USECASES.md) precisely so you can spot when an abstraction
-is bending to fit it.
+specifics into core**; the canonical first consumer is the `mpleo-demos`
+deck (sibling repo at `../mpleo-demos`) — validate abstractions against it
+so you can spot when one is bending to fit a single consumer.
 
 ## Architecture
 
@@ -65,6 +65,50 @@ Lifecycle hooks fire in plugin-registration order across **all** plugins on
 every event. A driver implements only lifecycle hooks; a recipe plugin
 implements `kind` + `record` and may also use lifecycle hooks.
 
+A **driver** is two things: the *lifecycle owner of shared infrastructure*
+(it brings the environment up at `buildStart`, keeps it alive while every
+recipe runs, tears it down at `buildEnd`) and a *service registry* (once up,
+it publishes capability handles recipes consume via `via:`). It owns "what's
+shared across recipes" because it owns the thing the recipes mutate — the
+compose driver owns the docker stack, the local driver owns the host shell.
+A driver is **not** a per-recipe sandbox; if a recipe wants an ephemeral
+environment it runs `docker run --rm` inside its own `record()`.
+
+### Capabilities
+
+The driver↔recipe seam is a small, enforced capability contract. A recipe
+names the *capabilities* it needs, never the driver it wants — so a future
+`driver-devcontainer` that publishes the same capabilities drops in without
+any recipe rejecting it. The vocabulary today is three strings:
+
+- **`exec`** — run an argv with env in a service, get back stdout/stderr/
+  exit-code. Universal: every driver provides it, most recipes consume it.
+- **`interactive-shell`** — return an argv prefix that dispatches a shell
+  command interactively with a pty attached. driver-compose returns
+  `['docker','compose',…,'exec','-it',svc]`; driver-local returns `[]`
+  (the recipe spawns the shell directly). Used by recipe-asciinema.
+- **`compose-overrides`** — accept recipe-supplied compose service
+  definitions and include them in the shared stack. recipe-playwright-bdd
+  writes `.deckbake/playwright-bdd.compose.yaml` at `configResolved`;
+  driver-compose globs `.deckbake/*.compose.yaml` at `buildStart`. Only
+  driver-compose provides it today.
+
+Declaration + enforcement: drivers declare `deckbake.provides` and recipes
+declare `deckbake.requires.capabilities` in `package.json`; at
+`configResolved` core verifies every required capability is provided by a
+registered driver, failing with a clear error before any `record()` runs.
+The runtime `ServiceHandle` shape (a free-form bag with optional `exec`
+etc.) does not change — capabilities are a metadata layer for validation,
+not a new type system. Add new strings only when a real recipe needs a
+non-universal capability.
+
+| Recipe | `requires.capabilities` |
+|---|---|
+| `node-script` | `["exec"]` |
+| `sqlcmd` | `["exec"]` |
+| `asciinema` | `["exec", "interactive-shell"]` |
+| `playwright-bdd` | `["compose-overrides"]` (transitively implies `exec`) |
+
 ### Shared context
 
 Plugins do not import each other. They communicate through `ctx`:
@@ -83,6 +127,17 @@ interface PipelineContext {
 Drivers publish to `ctx.services`; recipe plugins consume by name via
 `via: '<driver>:<service>'` in their plugin options. This is the seam that
 lets a recipe plugin work against multiple drivers without coupling.
+
+**Cross-recipe state.** Recipes run serialised, in deck order, against the
+shared driver-owned infrastructure. Pipeline state lives in the *services*,
+not in deckbake: the mssql container holds DB rows, the recorder container
+holds the git checkout, and later recipes see what earlier ones mutated.
+`ctx.state` is a back-channel for plugin-internal coordination (e.g. one
+recipe recording the tenant it authored so the next recipe's SQL knows which
+DB to query) — not for artefact-pipeline state. Think of each recipe as a
+Docker build step (`FROM <prior state> RUN record()`); that layered analogy
+is the north star for *future* input-fingerprint caching, not a current
+requirement — today every build re-runs every recipe.
 
 ### Slidev integration
 
@@ -132,29 +187,39 @@ A recipe block has exactly one kind key. Cross-cutting fields (`artifact`,
   `<AsciinemaCast src="/casts/foo.cast" />` resolves without further wiring.
   Overridable per-plugin.
 
-## Open questions to resolve in code
+## Non-goals & scope boundaries
 
-- Exact shape of `ServiceRegistry` — is it typed-by-name (`get<'mssql'>()`)
-  or a free string map? Start free-string; add typing once a real plugin
-  needs it.
-- Cross-recipe state via `ctx.state` — define a small convention (key
-  naming, JSON-serialisable values) so plugins from different authors don't
-  trample each other. Defer until two plugins need to share state.
-- Whether `deckbake build` watches `slides.md` by default. Probably not —
-  recordings are slow, watch-mode would be misleading.
-- How driver options compose (e.g. `compose:recorder` — does the recipe
-  plugin name the service, or does the driver?). Lean toward the recipe
-  plugin naming what it needs and the driver resolving it.
+Deliberately out of scope — don't build these without a real, surfaced need:
 
-## Implementation phases
+- **No parallel recipe execution.** Sequential matches the cross-recipe
+  state model; recipes mutate shared services in deck order.
+- **No incremental caching / DAG in v1.** Every build re-runs every recipe.
+  The Docker-layer analogy says *how* to add fingerprint caching later; it's
+  not a commitment to build it. No `depends_on:`, no `deckbake.lock`.
+- **No watch mode.** Recordings are slow; reactive rebuild would mislead.
+- **No hot-reload of artefacts during `slidev dev`** — Slidev's own watcher
+  picks up new files in `public/`.
+- **No UI / dashboard / progress bar.** Terminal output is sufficient.
+- **No cloud distribution of artefacts.** Committing JSON vs. gitignoring
+  `.webm`/`.cast` is consumer policy, not a deckbake feature.
+- **No idle-skip post-processing.** asciinema-player's `idleTimeLimit`
+  collapses idle stretches at playback time (render-time compression was
+  tried and abandoned).
+- **No reactive notebook semantics, no deck composition.**
 
-See [PHASES.md](PHASES.md) for the planned phasing. Five phases from
-"toolchain bootstrap" to "consumer migration"; each ends with a
-verifiable artifact. Don't start a phase before the previous one
-demonstrably works.
+Resist over-designing the plugin contract before a real recipe needs a new
+shape — Hyrum's Law will tell you which shapes are real.
 
-Resist over-designing the plugin contract before two recipe plugins exist
-— Hyrum's Law will tell you which shapes are real.
+## Pitfalls
+
+- **Windows + Docker Desktop bind mounts** behave differently from Linux.
+  driver-compose must not assume host-side bind mounts are first-class; the
+  recorder snapshots its source into the container (via tar) rather than
+  running on a bind-mounted host path, to dodge filesystem-permission issues.
+- **asciinema-player CSS import** ships inside the recipe package's
+  `node_modules`. If the `import '…/asciinema-player.css'` in the `<script>`
+  block breaks when loaded from a package (vs. from the deck), move it to the
+  addon's `setup/main.ts`.
 
 ## Working agreements
 
@@ -166,14 +231,13 @@ Resist over-designing the plugin contract before two recipe plugins exist
 - For UI-adjacent changes (the Vue player components), test in a real
   Slidev build before claiming success. Type checks and unit tests verify
   correctness; they don't verify the slide actually renders.
-- Don't reference USECASES.md from README.md or in published docs — that
-  file is internal context for the canonical first consumer, not user-facing
-  documentation. Treat it as a forcing function and a glossary.
 
 ## Where to look for concrete requirements
 
-[USECASES.md](USECASES.md) documents the first real consumer in detail —
-their stack, their hard requirements, their non-goals, and pointers to the
-existing implementation that deckbake replaces. Use it as a forcing function
-when the contract feels too abstract, and as a checklist before declaring a
-slice "done."
+When the contract feels too abstract, validate it against the canonical
+first consumer — the `mpleo-demos` deck in the sibling repo `../mpleo-demos`
+(see its own `CLAUDE.md` for the consumer-side rationale). It exercises all
+recipe kinds against a persistent compose stack with load-bearing
+cross-recipe state, so it's the forcing function for "is this abstraction
+real?" and a checklist before declaring a slice "done". Keep consumer
+specifics there, not in core.

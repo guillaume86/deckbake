@@ -1,7 +1,7 @@
 // `deckbake add <name>` — install a deckbake plugin and wire it into the
 // consumer's project.
 //
-// Flow (see UX.md "deckbake add / deckbake remove"):
+// Flow:
 //   1. Resolve short name to full package name.
 //   2. Install via detected pm.
 //   3. Read the package's `deckbake:` metadata.

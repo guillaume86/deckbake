@@ -1,8 +1,8 @@
 // Plugin contract for deckbake.
 //
 // This file is the canonical type sketch — every architectural decision in
-// CLAUDE.md and every requirement in USECASES.md must be expressible here
-// without contortion. A worked example lives in
+// CLAUDE.md must be expressible here without contortion. A worked example
+// lives in
 // ./__pressure_test__/example.ts; if a future change to this file forces
 // the example to twist into shape, treat it as a smell.
 //

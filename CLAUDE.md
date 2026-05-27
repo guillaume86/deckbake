@@ -32,12 +32,15 @@ so you can spot when one is bending to fit a single consumer.
 | Package | Role |
 |---|---|
 | `deckbake` | metapackage — CLI + sensible defaults for the "happy path" |
+| `create-deckbake` | `npm/pnpm create deckbake` scaffolder for a fresh deckbake-wired Slidev project |
 | `@deckbake/core` | deck parser, plugin runtime, lifecycle, types |
 | `@deckbake/driver-compose` | `docker compose` lifecycle, service registry |
 | `@deckbake/driver-local` | run on host, no containers |
 | `@deckbake/recipe-asciinema` | terminal recording + `<AsciinemaCast>` Vue component |
 | `@deckbake/recipe-playwright-bdd` | browser recording + `<BrowserCast>` |
 | `@deckbake/recipe-sqlcmd` | SQL snapshot + `<SqlResult>` |
+| `@deckbake/recipe-node-script` | Node-script (or inline JS) stdout capture, rendered as an ANSI terminal block |
+| `@deckbake/cast-recorder` | tape DSL parser + node-pty runner + asciicast writer; used by recipe-asciinema (not a plugin) |
 
 All TypeScript, all ESM. pnpm workspace; `workspace:*` between packages
 during development.
@@ -93,12 +96,18 @@ any recipe rejecting it. The vocabulary today is three strings:
   driver-compose globs `.deckbake/*.compose.yaml` at `buildStart`. Only
   driver-compose provides it today.
 
-Declaration + enforcement: drivers declare `deckbake.provides` and recipes
-declare `deckbake.requires.capabilities` in `package.json`; at
-`configResolved` core verifies every required capability is provided by a
-registered driver, failing with a clear error before any `record()` runs.
-The runtime `ServiceHandle` shape (a free-form bag with optional `exec`
-etc.) does not change — capabilities are a metadata layer for validation,
+Declaration + enforcement: each plugin declares its capabilities in **two**
+places that must agree (synced by hand today). (1) An in-code `capabilities`
+field on the plugin object — `{ provides }` for drivers, `{ requires }` for
+recipes. This is the **authoritative** copy: `validateCapabilities` runs at
+the start of `runBuild` — before any lifecycle hook or `record()` — and fails
+loudly if a required capability is unprovided. It also covers plugins defined
+inline in `deckbake.config.ts`, which have no `package.json`. (2) The same
+sets in `package.json` as `deckbake.provides` / `deckbake.requires.capabilities`,
+read only by the `deckbake add` CLI to tell — *before a package is even
+imported* — whether adding a recipe also requires adding a driver. Keep the two
+copies in sync. The runtime `ServiceHandle` shape (a free-form bag with optional
+`exec` etc.) does not change — capabilities are a metadata layer for validation,
 not a new type system. Add new strings only when a real recipe needs a
 non-universal capability.
 

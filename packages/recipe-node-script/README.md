@@ -42,7 +42,7 @@ export default defineConfig({
 ---
 recipe:
   node-script:
-    script: hello.mjs       # path under scriptsDir/
+    file: hello.mjs         # path under scriptsDir/ (alias: script)
     artifact: hello.txt     # optional
 ---
 
@@ -72,5 +72,5 @@ HTML at render time, so the colours your script emits with
 | Option        | Default       | Notes |
 |---------------|---------------|-------|
 | `via`         | `local:host`  | service handle to dispatch `node` against |
-| `scriptsDir`  | `recipes`     | host-relative dir resolved for `script:` |
+| `scriptsDir`  | `recipes`     | host-relative dir resolved for `file:` / `script:` |
 | `nodePath`    | `node`        | path to the `node` binary inside the service |

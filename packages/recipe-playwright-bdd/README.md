@@ -84,8 +84,8 @@ base, bump your steps/`@playwright/test` to match.
 ---
 recipe:
   playwright-bdd:
-    feature: cost-centers.feature   # path under recipes/
-    tag: cost-centers               # optional; default = basename(feature)
+    file: cost-centers.feature      # path under recipes/ (alias: feature)
+    tag: cost-centers               # optional; default = basename(file)
     artifact: cost-centers.webm     # optional
     env:                            # optional; merged onto config env
       MPLEO_SCENARIO: edit
@@ -94,12 +94,12 @@ recipe:
 <BrowserCast src="/deckbake/cost-centers.webm" />
 ```
 
-Or inline a feature:
+Or inline a feature (alias: `gherkin`):
 
 ```yaml
 recipe:
   playwright-bdd:
-    gherkin: |
+    inline: |
       Feature: Login
         Scenario: happy path
           Given I am on the login page

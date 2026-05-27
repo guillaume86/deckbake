@@ -30,7 +30,7 @@ addons:
 ---
 recipe:
   asciinema:
-    tape: hello.sh
+    file: hello.sh
 ---
 ```
 

@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { join } from 'node:path';
 import { runTape } from '@deckbake/cast-recorder';
-import type {
-  ArtifactDefaults,
-  DeckbakePlugin,
-  WrittenText,
+import {
+  type ArtifactDefaults,
+  type DeckbakePlugin,
+  resolveRecipeSource,
+  validateRecipeSource,
+  type WrittenText,
 } from '@deckbake/core';
 
 export interface AsciinemaOptions {
@@ -35,9 +36,10 @@ const ARTIFACT_DEFAULTS: ArtifactDefaults = {
   ext: 'cast',
 };
 
-// Inline tape content gets written to a synthetic tape file under
-// .deckbake/synth-tapes/ before the recorder runs. Mirrors how
-// recipe-playwright-bdd handles its inline `gherkin:` content.
+// Inline tape content (`inline:`) gets written to a synthetic tape file
+// under .deckbake/synth-tapes/ before the recorder runs. The external-file
+// key is `file:` (alias `tape:`). Mirrors how recipe-playwright-bdd handles
+// its inline content.
 const SYNTH_DIR = '.deckbake/synth-tapes';
 
 export function asciinema(opts: AsciinemaOptions = {}): DeckbakePlugin {
@@ -48,35 +50,24 @@ export function asciinema(opts: AsciinemaOptions = {}): DeckbakePlugin {
     kind: 'asciinema',
     capabilities: { requires: ['exec', 'interactive-shell'] },
     validate(recipe, ctx) {
-      const tape = recipe.options['tape'];
-      const inline = recipe.options['inline'];
-      const hasTape = typeof tape === 'string' && tape.length > 0;
-      const hasInline = typeof inline === 'string' && inline.length > 0;
-      if (hasTape === hasInline) {
-        return ['recipe.asciinema: exactly one of {tape, inline} required'];
-      }
-      if (hasTape) {
-        const tapePath = resolveTape(ctx.deck.dir, tapesDir, tape as string);
-        if (!existsSync(tapePath)) {
-          return [`recipe.asciinema.tape: file not found (${tapePath})`];
-        }
-      }
-      return [];
+      return validateRecipeSource(recipe, sourceSpec(ctx.deck.dir, tapesDir));
     },
     async record(ctx, recipe) {
       const castPath = ctx.resolveArtifact(recipe, ARTIFACT_DEFAULTS);
       await ctx.mkdirArtifactParent(castPath);
 
-      const inline = recipe.options['inline'] as string | undefined;
+      const src = resolveRecipeSource(
+        recipe,
+        sourceSpec(ctx.deck.dir, tapesDir),
+      );
       let tapePath: string;
       let synthCleanup: (() => Promise<void>) | undefined;
-      if (typeof inline === 'string' && inline.length > 0) {
-        const synth = await writeSynthTape(ctx.deck.dir, recipe, inline);
+      if (src.mode === 'inline') {
+        const synth = await writeSynthTape(ctx.deck.dir, recipe, src.inline);
         tapePath = synth.path;
         synthCleanup = synth.cleanup;
       } else {
-        const tape = recipe.options['tape'] as string;
-        tapePath = resolveTape(ctx.deck.dir, tapesDir, tape);
+        tapePath = src.filePath;
       }
 
       const service = ctx.services.require(via);
@@ -209,10 +200,14 @@ function trim80(s: string): string {
   return oneLine.length > 80 ? `${oneLine.slice(0, 77)}...` : oneLine;
 }
 
-function resolveTape(deckDir: string, tapesDir: string, tape: string): string {
-  if (isAbsolute(tape)) return tape;
-  const base = isAbsolute(tapesDir) ? tapesDir : join(deckDir, tapesDir);
-  return join(base, tape);
+function sourceSpec(deckDir: string, tapesDir: string) {
+  return {
+    kind: 'asciinema',
+    inlineKeys: ['inline'],
+    fileKeys: ['file', 'tape'],
+    deckDir,
+    baseDir: tapesDir,
+  } as const;
 }
 
 interface SynthTape {

@@ -76,7 +76,7 @@ describe('recipe-node-script / validate', () => {
       recipe,
       makeCtxWithFakeExec(makeDeck(), ''),
     );
-    expect(issues?.[0]).toMatch(/exactly one of \{script, inline\}/);
+    expect(issues?.[0]).toMatch(/exactly one of \{inline, file\}/);
   });
 
   it('flags when both script and inline are set', () => {
@@ -89,7 +89,7 @@ describe('recipe-node-script / validate', () => {
       recipe,
       makeCtxWithFakeExec(makeDeck(), ''),
     );
-    expect(issues?.[0]).toMatch(/exactly one of \{script, inline\}/);
+    expect(issues?.[0]).toMatch(/exactly one of \{inline, file\}/);
   });
 
   it('flags missing script file', () => {
@@ -157,6 +157,33 @@ describe('recipe-node-script / record', () => {
     const recipe: Recipe = {
       kind: 'node-script',
       options: { script: 'hello.mjs' },
+    };
+    const result = await plugin.record!(ctx, recipe);
+
+    const { resolve } = await import('node:path');
+    const written = await readFile(
+      resolve(process.cwd(), result.artifact),
+      'utf8',
+    );
+    expect(written).toBe(stdout);
+    await rm(resolve(process.cwd(), result.artifact), { force: true });
+  });
+
+  it('reads script from a file via the canonical `file:` key', async () => {
+    const deck = makeDeck();
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(join(workDir, 'recipes'), { recursive: true });
+    await writeFile(
+      join(workDir, 'recipes', 'hello.mjs'),
+      'console.log("hi")\n',
+    );
+    const stdout = 'hi\n';
+    const ctx = makeCtxWithFakeExec(deck, stdout);
+
+    const plugin = nodeScript();
+    const recipe: Recipe = {
+      kind: 'node-script',
+      options: { file: 'hello.mjs' },
     };
     const result = await plugin.record!(ctx, recipe);
 

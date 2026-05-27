@@ -21,8 +21,9 @@
 // Recipe shape:
 //   recipe:
 //     playwright-bdd:
-//       feature: cost-centers.feature  # OR `gherkin: |` (inline synth)
-//       tag: cost-centers              # optional; default basename(feature)
+//       file: cost-centers.feature     # OR `inline: |` (inline synth)
+//                                      # aliases: feature: / gherkin:
+//       tag: cost-centers              # optional; default basename(file)
 //       artifact: cost-centers.webm    # optional
 //       env:                           # optional; passed verbatim to runner
 //         MPLEO_BASE_URL: http://web
@@ -34,7 +35,12 @@
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readFile, stat } from 'node:fs/promises';
 import { isAbsolute, join, resolve as resolvePath } from 'node:path';
-import type { ArtifactDefaults, DeckbakePlugin } from '@deckbake/core';
+import {
+  type ArtifactDefaults,
+  type DeckbakePlugin,
+  resolveRecipeSource,
+  validateRecipeSource,
+} from '@deckbake/core';
 import { resolvePaths, stageRunner } from './stage.js';
 import { type SynthFeatureHandle, writeSynthFeature } from './synth-feature.js';
 
@@ -72,27 +78,7 @@ export function playwrightBdd(opts: PlaywrightBddOptions = {}): DeckbakePlugin {
     kind: 'playwright-bdd',
     capabilities: { requires: ['compose-overrides'] },
     validate(recipe, ctx) {
-      const issues: string[] = [];
-
-      const feature = recipe.options['feature'];
-      const gherkin = recipe.options['gherkin'];
-      const hasFeature = typeof feature === 'string' && feature.length > 0;
-      const hasGherkin = typeof gherkin === 'string' && gherkin.length > 0;
-      if (hasFeature === hasGherkin) {
-        issues.push(
-          'recipe.playwright-bdd: exactly one of {feature, gherkin} required',
-        );
-      }
-
-      if (hasFeature) {
-        const { featuresDirHost } = resolvePaths(ctx.deck.dir);
-        const filePath = join(featuresDirHost, feature as string);
-        if (!existsSync(filePath)) {
-          issues.push(
-            `recipe.playwright-bdd.feature: file not found (${filePath})`,
-          );
-        }
-      }
+      const issues = validateRecipeSource(recipe, sourceSpec(ctx.deck.dir));
 
       const recipeEnv = recipe.options['env'];
       if (recipeEnv !== undefined) {
@@ -157,13 +143,13 @@ export function playwrightBdd(opts: PlaywrightBddOptions = {}): DeckbakePlugin {
       await mkdir(outDirHost, { recursive: true });
 
       let synth: SynthFeatureHandle | undefined;
-      const gherkin = recipe.options['gherkin'];
-      if (typeof gherkin === 'string' && gherkin.length > 0) {
+      const src = resolveRecipeSource(recipe, sourceSpec(ctx.deck.dir));
+      if (src.mode === 'inline') {
         await mkdir(paths.synthDirHost, { recursive: true });
         synth = await writeSynthFeature({
           featuresDirHost: paths.featuresDirHost,
           tag,
-          gherkin,
+          gherkin: src.inline,
         });
       }
 
@@ -264,12 +250,22 @@ export function playwrightBdd(opts: PlaywrightBddOptions = {}): DeckbakePlugin {
 
 export default playwrightBdd;
 
+function sourceSpec(deckDir: string) {
+  return {
+    kind: 'playwright-bdd',
+    inlineKeys: ['inline', 'gherkin'],
+    fileKeys: ['file', 'feature'],
+    deckDir,
+    baseDir: resolvePaths(deckDir).featuresDirHost,
+  } as const;
+}
+
 function deriveTag(recipe: {
   options: Readonly<Record<string, unknown>>;
 }): string {
   const raw = recipe.options['tag'];
   if (typeof raw === 'string' && raw.length > 0) return raw;
-  const feature = recipe.options['feature'];
+  const feature = recipe.options['file'] ?? recipe.options['feature'];
   if (typeof feature === 'string' && feature.length > 0) {
     const base = feature.replace(/\\/g, '/').split('/').pop() ?? feature;
     return base.replace(/\.feature$/i, '');

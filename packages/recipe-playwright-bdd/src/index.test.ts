@@ -132,7 +132,7 @@ describe('recipe-playwright-bdd / metadata + validate', () => {
       { kind: 'playwright-bdd', options: {} },
       ctx,
     );
-    expect(issues?.[0]).toMatch(/exactly one of \{feature, gherkin\}/);
+    expect(issues?.[0]).toMatch(/exactly one of \{inline, file\}/);
   });
 
   it('rejects non-string env values', () => {
@@ -199,11 +199,20 @@ describe('recipe-playwright-bdd / metadata + validate', () => {
       services: createServiceRegistry(),
       logger: createLogger(),
     });
-    const issues = plugin.validate?.(
-      { kind: 'playwright-bdd', options: { feature: 'demo.feature' } },
-      ctx,
-    );
-    expect(issues).toEqual([]);
+    expect(
+      plugin.validate?.(
+        { kind: 'playwright-bdd', options: { feature: 'demo.feature' } },
+        ctx,
+      ),
+    ).toEqual([]);
+
+    // Canonical `file` resolves the same way as the `feature` alias.
+    expect(
+      plugin.validate?.(
+        { kind: 'playwright-bdd', options: { file: 'demo.feature' } },
+        ctx,
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -410,6 +419,36 @@ describe('recipe-playwright-bdd / record', () => {
       kind: 'playwright-bdd',
       options: {
         gherkin: 'Feature: x\nScenario: y\n  Given z',
+        tag: 'synth',
+      },
+    });
+
+    expect(synthExistedDuringExec).toBe(true);
+    expect(existsSync(synthPath)).toBe(false);
+
+    const absArtifact = resolve(process.cwd(), 'public/deckbake/landing.webm');
+    await rm(absArtifact, { force: true });
+  });
+
+  it('writes a synth feature for the canonical `inline:` key', async () => {
+    const deck = makeDeck();
+    const { slideCtx, execMock } = setupRunnerMock(deck, 'synth');
+
+    let synthExistedDuringExec = false;
+    const synthPath = join(workDir, 'recipes', '.synth', 'synth.feature');
+    execMock.mockImplementationOnce(async (cmd) => {
+      synthExistedDuringExec = existsSync(synthPath);
+      const tag = cmd[1] ?? 'synth';
+      const outDir = join(workDir, '.deckbake', 'playwright-out');
+      await mkdir(outDir, { recursive: true });
+      await writeFile(join(outDir, `${tag}.webm`), 'fake');
+      return { stdout: '', stderr: '', exitCode: 0 };
+    });
+
+    await playwrightBdd().record!(slideCtx, {
+      kind: 'playwright-bdd',
+      options: {
+        inline: 'Feature: x\nScenario: y\n  Given z',
         tag: 'synth',
       },
     });

@@ -4,7 +4,7 @@
 // Recipe shape:
 //   recipe:
 //     node-script:
-//       script: hello.mjs           # OR `inline: |` (inline JS body)
+//       file: hello.mjs             # OR `inline: |` (inline JS body); alias: script:
 //       artifact: hello.txt         # optional; default slugified slide title
 //
 // Backend: ctx.exec(['node', <path>], { via }) — produces stdout that
@@ -14,10 +14,14 @@
 // time.
 
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
-import type { ArtifactDefaults, DeckbakePlugin } from '@deckbake/core';
+import { join } from 'node:path';
+import {
+  type ArtifactDefaults,
+  type DeckbakePlugin,
+  resolveRecipeSource,
+  validateRecipeSource,
+} from '@deckbake/core';
 
 export interface NodeScriptOptions {
   // Service handle to dispatch `node` against. Defaults to 'local:host';
@@ -50,40 +54,25 @@ export function nodeScript(opts: NodeScriptOptions = {}): DeckbakePlugin {
     kind: 'node-script',
     capabilities: { requires: ['exec'] },
     validate(recipe, ctx) {
-      const script = recipe.options['script'];
-      const inline = recipe.options['inline'];
-      const hasScript = typeof script === 'string' && script.length > 0;
-      const hasInline = typeof inline === 'string' && inline.length > 0;
-      if (hasScript === hasInline) {
-        return ['recipe.node-script: exactly one of {script, inline} required'];
-      }
-      if (hasScript) {
-        const scriptPath = resolveScript(
-          ctx.deck.dir,
-          scriptsDir,
-          script as string,
-        );
-        if (!existsSync(scriptPath)) {
-          return [`recipe.node-script.script: file not found (${scriptPath})`];
-        }
-      }
-      return [];
+      return validateRecipeSource(recipe, sourceSpec(ctx.deck.dir, scriptsDir));
     },
     async record(ctx, recipe) {
       const start = Date.now();
       const artifactPath = ctx.resolveArtifact(recipe, ARTIFACT_DEFAULTS);
       await ctx.mkdirArtifactParent(artifactPath);
 
-      const inline = recipe.options['inline'] as string | undefined;
+      const src = resolveRecipeSource(
+        recipe,
+        sourceSpec(ctx.deck.dir, scriptsDir),
+      );
       let scriptPath: string;
       let synthCleanup: (() => Promise<void>) | undefined;
-      if (typeof inline === 'string' && inline.length > 0) {
-        const synth = await writeSynthScript(ctx.deck.dir, recipe, inline);
+      if (src.mode === 'inline') {
+        const synth = await writeSynthScript(ctx.deck.dir, recipe, src.inline);
         scriptPath = synth.path;
         synthCleanup = synth.cleanup;
       } else {
-        const script = recipe.options['script'] as string;
-        scriptPath = resolveScript(ctx.deck.dir, scriptsDir, script);
+        scriptPath = src.filePath;
       }
 
       try {
@@ -104,14 +93,14 @@ export function nodeScript(opts: NodeScriptOptions = {}): DeckbakePlugin {
 
 export default nodeScript;
 
-function resolveScript(
-  deckDir: string,
-  scriptsDir: string,
-  script: string,
-): string {
-  if (isAbsolute(script)) return script;
-  const base = isAbsolute(scriptsDir) ? scriptsDir : join(deckDir, scriptsDir);
-  return join(base, script);
+function sourceSpec(deckDir: string, scriptsDir: string) {
+  return {
+    kind: 'node-script',
+    inlineKeys: ['inline'],
+    fileKeys: ['file', 'script'],
+    deckDir,
+    baseDir: scriptsDir,
+  } as const;
 }
 
 interface SynthScript {

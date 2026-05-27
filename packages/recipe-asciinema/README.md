@@ -47,7 +47,7 @@ inside a container: `asciinema({ via: 'compose:recorder' })`.)
 ---
 recipe:
   asciinema:
-    tape: hello.sh         # path under tapesDir/
+    file: hello.sh         # path under tapesDir/ (alias: tape)
     artifact: hello.cast   # optional; default = slugified slide title
 ---
 
@@ -123,7 +123,7 @@ Props:
 | Option              | Default       | Notes |
 |---------------------|---------------|-------|
 | `via`               | `local:host`  | service handle to record against |
-| `tapesDir`          | `recipes`     | host-relative dir resolved for `tape:` |
+| `tapesDir`          | `recipes`     | host-relative dir resolved for `file:` / `tape:` |
 | `cols` / `rows`     | `100` / `30`  | PTY size |
 | `shell`             | `bash`        | shell to spawn |
 | `expectTimeoutMs`   | `600000`      | per-`#$ expect` timeout |

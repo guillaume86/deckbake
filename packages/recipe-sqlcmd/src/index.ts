@@ -14,10 +14,13 @@
 // SqlResult.vue reads:
 //   { query, columns, rows, ranAt, durationMs }
 
-import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
-import type { ArtifactDefaults, DeckbakePlugin } from '@deckbake/core';
+import {
+  type ArtifactDefaults,
+  type DeckbakePlugin,
+  resolveRecipeSource,
+  validateRecipeSource,
+} from '@deckbake/core';
 import {
   assertExpects,
   parseSqlcmdOutput,
@@ -55,24 +58,10 @@ export function sqlcmd(opts: SqlcmdOptions): DeckbakePlugin {
     kind: 'sqlcmd',
     capabilities: { requires: ['exec'] },
     validate(recipe, ctx) {
-      const inline = recipe.options['inline'];
-      const file = recipe.options['file'];
-      const hasInline = typeof inline === 'string' && inline.trim().length > 0;
-      const hasFile = typeof file === 'string' && file.length > 0;
-      if (hasInline === hasFile) {
-        return ['recipe.sqlcmd: exactly one of {inline, file} required'];
-      }
-      const issues: string[] = [];
-      if (hasFile) {
-        const filePath = resolveQueryFile(
-          ctx.deck.dir,
-          queriesDir,
-          file as string,
-        );
-        if (!existsSync(filePath)) {
-          issues.push(`recipe.sqlcmd.file: file not found (${filePath})`);
-        }
-      }
+      const issues = validateRecipeSource(
+        recipe,
+        sourceSpec(ctx.deck.dir, queriesDir),
+      );
       const expect = recipe.options['expect'];
       if (expect !== undefined) {
         if (!Array.isArray(expect)) {
@@ -85,7 +74,10 @@ export function sqlcmd(opts: SqlcmdOptions): DeckbakePlugin {
     },
     async record(ctx, recipe) {
       const start = Date.now();
-      const raw = await loadQuerySource(ctx.deck.dir, queriesDir, recipe);
+      const raw = await loadQuerySource(
+        recipe,
+        sourceSpec(ctx.deck.dir, queriesDir),
+      );
       const split = splitSqlAndAssertions(raw);
       const expects = [
         ...split.expects,
@@ -139,26 +131,23 @@ export function sqlcmd(opts: SqlcmdOptions): DeckbakePlugin {
 
 export default sqlcmd;
 
-function resolveQueryFile(
-  deckDir: string,
-  queriesDir: string,
-  file: string,
-): string {
-  if (isAbsolute(file)) return file;
-  const base = isAbsolute(queriesDir) ? queriesDir : join(deckDir, queriesDir);
-  return join(base, file);
+function sourceSpec(deckDir: string, queriesDir: string) {
+  return {
+    kind: 'sqlcmd',
+    inlineKeys: ['inline'],
+    fileKeys: ['file'],
+    deckDir,
+    baseDir: queriesDir,
+  } as const;
 }
 
 async function loadQuerySource(
-  deckDir: string,
-  queriesDir: string,
   recipe: { options: Readonly<Record<string, unknown>> },
+  spec: ReturnType<typeof sourceSpec>,
 ): Promise<string> {
-  const inline = recipe.options['inline'];
-  if (typeof inline === 'string') return inline;
-  const file = recipe.options['file'] as string;
-  const path = resolveQueryFile(deckDir, queriesDir, file);
-  return readFile(path, 'utf8');
+  const src = resolveRecipeSource(recipe, spec);
+  if (src.mode === 'inline') return src.inline;
+  return readFile(src.filePath, 'utf8');
 }
 
 interface ScriptArgs {

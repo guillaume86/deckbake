@@ -68,6 +68,12 @@ Lifecycle hooks fire in plugin-registration order across **all** plugins on
 every event. A driver implements only lifecycle hooks; a recipe plugin
 implements `kind` + `record` and may also use lifecycle hooks.
 
+`recipeStart` fires for every recipe slide. `recipeEnd` fires only when a
+recipe produces a *result* to observe — i.e. validation returned issues (the
+result is an `Error`) or `record()` ran (result is a `RecipeResult` or the
+error it threw). It does **not** fire for dry-run slides or for a recipe
+whose plugin has no `record()` method, because there is no result.
+
 A **driver** is two things: the *lifecycle owner of shared infrastructure*
 (it brings the environment up at `buildStart`, keeps it alive while every
 recipe runs, tears it down at `buildEnd`) and a *service registry* (once up,
@@ -191,10 +197,12 @@ A recipe block has exactly one kind key. Cross-cutting fields (`artifact`,
   `.ts` files at deck-build time
 - Core package ships a `bin: deckbake`
 - LF line endings, normalised via `.gitattributes` when first introduced
-- Default artefact convention: recipes write to
-  `<deck-public>/{casts,videos,sql}/<artefact-name>` so the deck's
-  `<AsciinemaCast src="/casts/foo.cast" />` resolves without further wiring.
-  Overridable per-plugin.
+- Default artefact convention: every recipe writes to a single
+  `<deck-public>/deckbake/<artefact-name>` subdir so the deck's
+  `<AsciinemaCast src="/deckbake/foo.cast" />` resolves without further
+  wiring. (Each recipe still picks its own file extension via
+  `ArtifactDefaults.ext`; the `subdir` is uniformly `deckbake`.) Overridable
+  per-plugin.
 
 ## Non-goals & scope boundaries
 

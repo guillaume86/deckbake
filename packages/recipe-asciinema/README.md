@@ -84,11 +84,14 @@ from the start.
 <!-- default: GIF mode -->
 <AsciinemaCast src="/deckbake/hello.cast" />
 
-<!-- click-gated: wait for the first $clicks before playing -->
-<AsciinemaCast src="/deckbake/hello.cast" click-gate />
-
 <!-- chapter mode: pause at each `#$ marker` in the tape, resume on click -->
 <AsciinemaCast src="/deckbake/hello.cast" chapters />
+
+<!-- chapters + a clickable chapter-pill nav strip -->
+<AsciinemaCast src="/deckbake/hello.cast" chapters pills />
+
+<!-- playthrough: the media plays straight through and the deck follows -->
+<AsciinemaCast src="/deckbake/hello.cast" playthrough />
 ```
 
 When `chapters` is enabled, declare `clicks: N` in the slide frontmatter
@@ -97,15 +100,19 @@ marker count during `deckbake build` so you can cross-check.
 
 Props:
 
-| Prop          | Default   | Notes |
-|---------------|-----------|-------|
-| `src`         | required  | URL to the `.cast` file |
-| `click-gate`  | `false`   | If true, wait for click[0] before first play. Combined with chapters, click[0] reveals + plays to marker[0]. |
-| `chapters`    | `false`   | If true, pause at each asciicast `m` event; resume on click. |
-| `autoreset`   | `'slide'` | `'slide'` rewinds to 0 on leave, `'none'` preserves position. |
-| `fit`         | `'both'`  | Forwarded to asciinema-player. |
-| `theme`       | `'dracula'` | Forwarded to asciinema-player. |
-| `cols` / `rows` | from cast | Override the cast's PTY size. |
+| Prop            | Default     | Notes |
+|-----------------|-------------|-------|
+| `src`           | required    | URL to the `.cast` file |
+| `chapters`      | `false`     | If true, pause at each asciicast `m` marker; resume on click. |
+| `pills`         | `false`     | With `chapters`, render a clickable chapter-pill nav strip. |
+| `playthrough`   | `false`     | Media plays straight through; the deck advances in step with it. |
+| `autoreset`     | `'slide'`   | `'slide'` rewinds to 0 on leave; `'click'` / `'none'` preserve position. |
+| `loop`          | `false`     | Forwarded to asciinema-player. |
+| `speed`         | `1`         | Playback rate multiplier. |
+| `idleTimeLimit` | `1.5`       | Collapse idle stretches longer than N seconds at playback. |
+| `fit`           | `'both'`    | Forwarded to asciinema-player. |
+| `theme`         | `'dracula'` | Forwarded to asciinema-player. |
+| `cols` / `rows` | from cast   | Override the cast's PTY size. |
 
 ## Behaviour notes
 

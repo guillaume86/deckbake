@@ -25,7 +25,7 @@ addons:
 
 # A terminal demo
 
-<AsciinemaCast src="/casts/hello.cast" />
+<AsciinemaCast src="/deckbake/hello.cast" />
 
 ---
 recipe:
@@ -44,7 +44,7 @@ import local from '@deckbake/driver-local'
 export default defineConfig({
   plugins: [
     local(),
-    asciinema({ via: 'local:shell', tapesDir: 'tapes' }),
+    asciinema({ via: 'local:host', tapesDir: 'tapes' }),
   ],
 })
 ```
@@ -102,5 +102,8 @@ a shared context. Recipe plugins consume services by name (`via:
 
 ## Status
 
-Early. The contract is being prototyped against one real consumer; the
-package layout is committed but the implementations are still landing.
+Pre-1.0. The plugin contract and core architecture are stable and exercised
+end-to-end against a real consumer deck (compose stack, all recipe kinds,
+load-bearing cross-recipe state). Every package is implemented and tested.
+The contract may still break before 1.0 — see `CLAUDE.md` for the non-goals
+and working agreements that bound the scope.

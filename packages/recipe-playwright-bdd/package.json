@@ -3,6 +3,18 @@
   "version": "0.0.0",
   "description": "deckbake recipe: browser recording via Playwright + BDD scenarios, with the <BrowserCast> Slidev component.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/guillaume86/deckbake.git",
+    "directory": "packages/recipe-playwright-bdd"
+  },
+  "homepage": "https://github.com/guillaume86/deckbake/tree/main/packages/recipe-playwright-bdd#readme",
+  "bugs": {
+    "url": "https://github.com/guillaume86/deckbake/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "keywords": [
     "slidev",

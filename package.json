@@ -13,19 +13,22 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "test": "vitest run",
+    "verify": "pnpm typecheck && pnpm lint && pnpm test",
     "test:e2e": "cross-env DECKBAKE_E2E=1 pnpm --filter deckbake exec vitest run test/integration/e2e.test.ts",
     "test:e2e:compose": "cross-env DECKBAKE_E2E=1 pnpm --filter deckbake exec vitest run test/integration/compose-e2e.test.ts",
     "test:e2e:multi": "cross-env DECKBAKE_E2E=1 pnpm --filter deckbake exec vitest run test/integration/multi-recipe-e2e.test.ts",
+    "verify:e2e": "pnpm test:e2e && pnpm test:e2e:compose && pnpm test:e2e:multi",
     "prepare": "simple-git-hooks",
     "changeset": "changeset",
     "version": "changeset version",
     "release": "pnpm build && changeset publish"
   },
   "simple-git-hooks": {
-    "pre-commit": "pnpm typecheck && pnpm lint && pnpm test"
+    "pre-commit": "pnpm verify"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.4.0",
+    "@changesets/cli": "^2.31.0",
     "@types/node": "^22.0.0",
     "cross-env": "^7.0.3",
     "simple-git-hooks": "^2.13.0",

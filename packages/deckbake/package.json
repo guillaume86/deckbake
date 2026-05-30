@@ -3,6 +3,15 @@
   "version": "0.0.0",
   "description": "Metapackage: deckbake CLI + sensible defaults.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/guillaume86/deckbake.git",
+    "directory": "packages/deckbake"
+  },
+  "homepage": "https://github.com/guillaume86/deckbake/tree/main/packages/deckbake#readme",
+  "bugs": {
+    "url": "https://github.com/guillaume86/deckbake/issues"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

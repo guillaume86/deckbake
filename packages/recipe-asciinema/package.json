@@ -3,6 +3,18 @@
   "version": "0.0.0",
   "description": "deckbake recipe: terminal recording via asciinema + the <AsciinemaCast> Slidev component.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/guillaume86/deckbake.git",
+    "directory": "packages/recipe-asciinema"
+  },
+  "homepage": "https://github.com/guillaume86/deckbake/tree/main/packages/recipe-asciinema#readme",
+  "bugs": {
+    "url": "https://github.com/guillaume86/deckbake/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "keywords": [
     "slidev",

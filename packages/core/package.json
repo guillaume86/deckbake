@@ -3,6 +3,18 @@
   "version": "0.0.0",
   "description": "Plugin contract and pipeline runtime for deckbake.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/guillaume86/deckbake.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://github.com/guillaume86/deckbake/tree/main/packages/core#readme",
+  "bugs": {
+    "url": "https://github.com/guillaume86/deckbake/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

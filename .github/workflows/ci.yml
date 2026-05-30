@@ -19,9 +19,9 @@ jobs:
           node-version: '22'
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm test
+      # Same script developers run locally (and the pre-commit hook). typecheck
+      # is `tsc -b`, so this also produces dist/.
+      - run: pnpm verify
 
   e2e:
     name: walking-skeleton e2e (Docker)

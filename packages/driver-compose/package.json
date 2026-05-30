@@ -3,6 +3,18 @@
   "version": "0.0.0",
   "description": "deckbake driver: docker compose lifecycle + service registry.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/guillaume86/deckbake.git",
+    "directory": "packages/driver-compose"
+  },
+  "homepage": "https://github.com/guillaume86/deckbake/tree/main/packages/driver-compose#readme",
+  "bugs": {
+    "url": "https://github.com/guillaume86/deckbake/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -26,7 +38,8 @@
     "autoWire": false,
     "provides": [
       "exec",
-      "interactive-shell"
+      "interactive-shell",
+      "compose-overrides"
     ],
     "configHint": "compose({ file: 'compose.yaml', services: ['<service-name>'] })"
   },

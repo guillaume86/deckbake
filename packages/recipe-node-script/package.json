@@ -3,6 +3,18 @@
   "version": "0.0.0",
   "description": "deckbake recipe: capture stdout from a Node script (or inline JS) and render it as an ANSI-aware terminal block in Slidev.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/guillaume86/deckbake.git",
+    "directory": "packages/recipe-node-script"
+  },
+  "homepage": "https://github.com/guillaume86/deckbake/tree/main/packages/recipe-node-script#readme",
+  "bugs": {
+    "url": "https://github.com/guillaume86/deckbake/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "keywords": [
     "slidev",

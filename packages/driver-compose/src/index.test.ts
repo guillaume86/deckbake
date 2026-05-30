@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -72,6 +72,31 @@ describe('defaultProjectName', () => {
     expect(defaultProjectName('/abs/UPPER_CASE!')).toBe('deckbake-upper-case');
     // Pure-symbol basename collapses to nothing → fallback slug.
     expect(defaultProjectName('/!!!')).toBe('deckbake-deck');
+  });
+});
+
+describe('compose() — capabilities', () => {
+  it('provides exec, interactive-shell, and compose-overrides', () => {
+    const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
+    expect(driver.capabilities?.provides).toEqual([
+      'exec',
+      'interactive-shell',
+      'compose-overrides',
+    ]);
+  });
+
+  it('keeps package.json deckbake.provides in sync with the in-code declaration', async () => {
+    // The contract (CLAUDE.md) requires the in-code capabilities field and
+    // package.json deckbake.provides to agree. They drifted once (package.json
+    // omitted compose-overrides, silently breaking `deckbake add` for
+    // playwright-bdd); this guards against the regression.
+    const driver = compose({ file: 'compose.yaml', services: ['recorder'] });
+    const pkg = JSON.parse(
+      await readFile(new URL('../package.json', import.meta.url), 'utf8'),
+    ) as { deckbake?: { provides?: string[] } };
+    expect([...(pkg.deckbake?.provides ?? [])].sort()).toEqual(
+      [...(driver.capabilities?.provides ?? [])].sort(),
+    );
   });
 });
 

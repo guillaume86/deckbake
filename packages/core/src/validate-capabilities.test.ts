@@ -66,4 +66,29 @@ describe('validateCapabilities', () => {
     expect(issues).toHaveLength(1);
     expect(issues[0]).toMatch(/provided: none/);
   });
+
+  // The playwright-bdd ↔ driver contract: playwright-bdd requires
+  // 'compose-overrides', which only driver-compose provides. driver-local
+  // (exec + interactive-shell only) must NOT satisfy it.
+  describe('compose-overrides contract', () => {
+    it('passes when driver-compose is registered alongside playwright-bdd', () => {
+      const issues = validateCapabilities([
+        plugin('driver-compose', {
+          provides: ['exec', 'interactive-shell', 'compose-overrides'],
+        }),
+        plugin('recipe-playwright-bdd', { requires: ['compose-overrides'] }),
+      ]);
+      expect(issues).toEqual([]);
+    });
+
+    it('fails when only driver-local is registered alongside playwright-bdd', () => {
+      const issues = validateCapabilities([
+        plugin('driver-local', { provides: ['exec', 'interactive-shell'] }),
+        plugin('recipe-playwright-bdd', { requires: ['compose-overrides'] }),
+      ]);
+      expect(issues).toHaveLength(1);
+      expect(issues[0]).toMatch(/recipe-playwright-bdd/);
+      expect(issues[0]).toMatch(/compose-overrides/);
+    });
+  });
 });

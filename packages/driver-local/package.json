@@ -1,6 +1,6 @@
 {
   "name": "@deckbake/driver-local",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "deckbake driver: run plugins on the host, no containers.",
   "license": "MIT",
   "repository": {

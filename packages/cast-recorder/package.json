@@ -1,6 +1,6 @@
 {
   "name": "@deckbake/cast-recorder",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Terminal cast recorder for deckbake: tape DSL parser, node-pty runner, asciicast v2 writer. Node port of asciinema-automation.",
   "license": "MIT",
   "repository": {

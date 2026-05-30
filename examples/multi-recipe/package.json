@@ -1,7 +1,7 @@
 {
   "name": "@deckbake/example-multi-recipe",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.0.1",
   "type": "module",
   "scripts": {
     "build": "deckbake build --config deckbake.compose.config.ts && slidev build",

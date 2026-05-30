@@ -1,6 +1,6 @@
 {
   "name": "@deckbake/recipe-asciinema",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "deckbake recipe: terminal recording via asciinema + the <AsciinemaCast> Slidev component.",
   "license": "MIT",
   "repository": {

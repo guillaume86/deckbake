@@ -14,11 +14,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
-          cache: pnpm
+          # pnpm@11 needs Node >=22.13, so pnpm isn't available until this
+          # step installs Node 22. Disable setup-node's package-manager cache
+          # (it would try to run pnpm before corepack provides it).
+          package-manager-cache: false
+      - run: corepack enable
       - run: pnpm install --frozen-lockfile
       # Same script developers run locally (and the pre-commit hook). typecheck
       # is `tsc -b`, so this also produces dist/.
@@ -30,11 +33,14 @@ jobs:
     needs: gates
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
-          cache: pnpm
+          # pnpm@11 needs Node >=22.13, so pnpm isn't available until this
+          # step installs Node 22. Disable setup-node's package-manager cache
+          # (it would try to run pnpm before corepack provides it).
+          package-manager-cache: false
+      - run: corepack enable
       - run: pnpm install --frozen-lockfile
       # tsc -b produces packages/deckbake/dist/cli.js, which the e2e test's
       # walking-skeleton invocation depends on (verify.sh runs pnpm exec
@@ -48,11 +54,14 @@ jobs:
     needs: gates
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
-          cache: pnpm
+          # pnpm@11 needs Node >=22.13, so pnpm isn't available until this
+          # step installs Node 22. Disable setup-node's package-manager cache
+          # (it would try to run pnpm before corepack provides it).
+          package-manager-cache: false
+      - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm test:e2e:compose
@@ -66,11 +75,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
-          cache: pnpm
+          # pnpm@11 needs Node >=22.13, so pnpm isn't available until this
+          # step installs Node 22. Disable setup-node's package-manager cache
+          # (it would try to run pnpm before corepack provides it).
+          package-manager-cache: false
+      - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm test:e2e:multi

@@ -1,6 +1,6 @@
 {
   "name": "create-deckbake",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Scaffold a fresh Slidev project pre-wired with deckbake. Invoke via `pnpm create deckbake <dir>` or `npm create deckbake@latest <dir>`.",
   "license": "MIT",
   "repository": {

@@ -1,6 +1,6 @@
 {
   "name": "deckbake",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Metapackage: deckbake CLI + sensible defaults.",
   "license": "MIT",
   "repository": {

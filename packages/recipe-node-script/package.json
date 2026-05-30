@@ -1,6 +1,6 @@
 {
   "name": "@deckbake/recipe-node-script",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "deckbake recipe: capture stdout from a Node script (or inline JS) and render it as an ANSI-aware terminal block in Slidev.",
   "license": "MIT",
   "repository": {

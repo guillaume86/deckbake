@@ -1,6 +1,6 @@
 {
   "name": "@deckbake/recipe-playwright-bdd",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "deckbake recipe: browser recording via Playwright + BDD scenarios, with the <BrowserCast> Slidev component.",
   "license": "MIT",
   "repository": {

@@ -44,6 +44,9 @@ export function compose(options: ComposeOptions): DeckbakePlugin {
   let project = '';
   return {
     name: 'driver-compose',
+    capabilities: {
+      provides: ['exec', 'interactive-shell', 'compose-overrides'],
+    },
     async buildStart(ctx) {
       project =
         typeof options.project === 'function'
@@ -90,6 +93,7 @@ export function asciinema(options: AsciinemaOptions): DeckbakePlugin {
   return {
     name: 'recipe-asciinema',
     kind: 'asciinema',
+    capabilities: { requires: ['exec', 'interactive-shell'] },
     validate(recipe) {
       const issues: string[] = [];
       const tape = recipe.options['tape'];
@@ -138,6 +142,7 @@ export function playwrightBdd(options: PlaywrightBddOptions): DeckbakePlugin {
   return {
     name: 'recipe-playwright-bdd',
     kind: 'playwright-bdd',
+    capabilities: { requires: ['compose-overrides'] },
     validate(recipe) {
       const issues: string[] = [];
       const feature = recipe.options['feature'];
@@ -207,6 +212,7 @@ export function sqlcmd(options: SqlcmdOptions): DeckbakePlugin {
   return {
     name: 'recipe-sqlcmd',
     kind: 'sqlcmd',
+    capabilities: { requires: ['exec'] },
     validate(recipe) {
       const inline = recipe.options['inline'];
       const file = recipe.options['file'];

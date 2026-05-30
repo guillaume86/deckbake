@@ -74,6 +74,9 @@ async function stripConfigBlock(
       continue;
     }
     if (line.includes(`// ${pkgName} — uncomment and configure:`)) {
+      // `add` prefixes the block with a blank line; drop it too so repeated
+      // add/remove cycles don't accumulate orphaned blank lines.
+      if (out.length > 0 && out[out.length - 1] === '') out.pop();
       skipNext = true;
       continue;
     }

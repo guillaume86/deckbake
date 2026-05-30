@@ -16,6 +16,9 @@ import {
 } from '@deckbake/core';
 
 export function local(): DeckbakePlugin {
+  // No buildEnd: the local driver holds no shared infrastructure across
+  // recipes. Per-recipe temp files are cleaned by writeText().cleanup(),
+  // so there is nothing to tear down (unlike driver-compose's stack).
   return {
     name: 'driver-local',
     capabilities: { provides: ['exec', 'interactive-shell'] },

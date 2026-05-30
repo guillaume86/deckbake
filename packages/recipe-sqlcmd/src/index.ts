@@ -28,6 +28,10 @@ import {
 } from './parse.js';
 
 export interface SqlcmdOptions {
+  // Service handle to dispatch sqlcmd against. Required (unlike asciinema /
+  // node-script, which default to 'local:host') because there is no sensible
+  // default SQL service — the target database is always application-specific,
+  // e.g. 'compose:mssql'.
   readonly via: string;
   readonly queriesDir?: string;
   readonly server?: string;

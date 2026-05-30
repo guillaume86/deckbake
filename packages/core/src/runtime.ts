@@ -103,6 +103,7 @@ export async function runBuild(
   const failFast = opts.failFast ?? false;
   let aborted = false;
   let abortLabel: string | null = null;
+  let summary: BuildSummary;
 
   try {
     await runHook(plugins, 'configResolved', ctx);
@@ -209,7 +210,7 @@ export async function runBuild(
     }
   } finally {
     const totalMs = Date.now() - start;
-    const summary: BuildSummary = {
+    summary = {
       recorded,
       skipped,
       failed,
@@ -225,18 +226,7 @@ export async function runBuild(
     await runBuildEnd(plugins, ctx, summary);
   }
 
-  const totalMs = Date.now() - start;
-  return {
-    summary: {
-      recorded,
-      skipped,
-      failed,
-      totalMs,
-      perKind: Object.fromEntries(perKind),
-    },
-    timings,
-    issues,
-  };
+  return { summary, timings, issues };
 }
 
 function buildKindMap(

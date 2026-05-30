@@ -141,6 +141,12 @@ export function compose(opts: ComposeOptions): DeckbakePlugin {
           undefined,
           new Error(`exit ${r.exitCode}: ${r.stderr.trim().slice(0, 500)}`),
         );
+        // Best-effort teardown: a failed `down` doesn't fail the build (the
+        // recipes already ran), but surface it so a dangling stack/volume
+        // doesn't go unnoticed behind a green exit code.
+        ctx.logger.warn(
+          `compose: '${state.project}' teardown failed (exit ${r.exitCode}) — leftover containers/volumes may need manual cleanup`,
+        );
       } else {
         downTask.succeed();
       }

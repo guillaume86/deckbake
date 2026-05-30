@@ -157,7 +157,10 @@ export interface ServiceHandle {
   // into the container (no in-container shell/coreutils required — works
   // on distroless); driver-local writes to host tmp and returns the host
   // path. Recipe plugins use this to ship rcfiles, small fixtures, etc.,
-  // without the consumer baking them into the image.
+  // without the consumer baking them into the image. Optional and
+  // feature-detected (`if (service.writeText)`), so it stays out of the
+  // capability vocabulary — every driver happens to provide it today, but a
+  // recipe that needs it must degrade gracefully when it's absent.
   writeText?(content: string, opts?: WriteTextOptions): Promise<WrittenText>;
   readonly [key: string]: unknown;
 }

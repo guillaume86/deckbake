@@ -5,7 +5,7 @@
 // but otherwise stays empty between builds.
 
 import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 export interface SynthFeatureArgs {
   readonly featuresDirHost: string;
@@ -21,10 +21,9 @@ export interface SynthFeatureHandle {
 export async function writeSynthFeature(
   args: SynthFeatureArgs,
 ): Promise<SynthFeatureHandle> {
-  const baseDir = isAbsolute(args.featuresDirHost)
-    ? args.featuresDirHost
-    : args.featuresDirHost;
-  const hostPath = join(baseDir, '.synth', `${args.tag}.feature`);
+  // featuresDirHost is always absolute — stage.ts resolvePaths() resolves
+  // it against the deck dir before we ever see it.
+  const hostPath = join(args.featuresDirHost, '.synth', `${args.tag}.feature`);
   await mkdir(dirname(hostPath), { recursive: true });
 
   // The gherkin must reference the same @tag the runner greps for.
